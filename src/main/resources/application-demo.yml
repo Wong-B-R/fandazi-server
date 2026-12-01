@@ -1,0 +1,23 @@
+# 手动演示模式：内存数据库 + 自动灌样例数据，不需要 MySQL、不需要 application-local.yml
+# 启动命令：.\mvnw spring-boot:run "-Dspring-boot.run.profiles=demo"
+spring:
+  datasource:
+    driver-class-name: org.h2.Driver
+    url: jdbc:h2:mem:fandazi_demo;MODE=MySQL;DATABASE_TO_LOWER=TRUE;NON_KEYWORDS=USER;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:demo-schema.sql
+      data-locations: classpath:demo-data.sql
+
+jwt:
+  secret: demo-secret-key-for-manual-test
+
+wx:
+  secret: demo-secret
+
+mybatis-plus:
+  configuration:
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
