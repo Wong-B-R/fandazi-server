@@ -43,7 +43,7 @@ public class JwtUtil {
 					.getSubject();
 			return Long.valueOf(subject);
 		} catch (RuntimeException e) {
-			throw new BizException(401, "登录已失效");
+			throw BizException.unauthorized("登录已失效");
 		}
 	}
 

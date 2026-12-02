@@ -22,11 +22,11 @@ public class LoginInterceptor implements HandlerInterceptor {
 		}
 		String header = request.getHeader("Authorization");
 		if (header == null || header.isBlank()) {
-			throw new BizException(401, "未登录");
+			throw BizException.unauthorized("未登录");
 		}
 		String token = header.startsWith("Bearer ") ? header.substring(7).trim() : header.trim();
 		if (token.isEmpty()) {
-			throw new BizException(401, "未登录");
+			throw BizException.unauthorized("未登录");
 		}
 		UserContext.set(jwtUtil.parseUserId(token));
 		return true;
