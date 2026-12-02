@@ -36,7 +36,7 @@ public class UserService {
 				user.getGrade(),
 				user.getVerifyStatus() != null && user.getVerifyStatus() == 2,
 				creditScore,
-				tasteCodes(profile));
+				tastes(profile));
 	}
 
 	@Transactional
@@ -51,29 +51,31 @@ public class UserService {
 	}
 
 	public List<String> getTasteCodes(Long userId) {
-		return tasteCodes(userProfileMapper.selectById(userId));
+		return tastes(userProfileMapper.selectById(userId));
 	}
 
 	@Transactional
 	public List<String> updateTastes(Long userId, List<String> codes) {
 		requireUser(userId);
-		List<String> tags = TasteTag.normalizeAll(codes);
+		List<String> normalized = TasteTag.normalize(codes);
 		UserProfile profile = userProfileMapper.selectById(userId);
 		if (profile == null) {
 			profile = new UserProfile();
 			profile.setUserId(userId);
 			profile.setCreditScore(100);
-			profile.setTasteTags(tags);
+			profile.setViolationRecords("[]");
+			profile.setTasteTags(normalized);
 			userProfileMapper.insert(profile);
 		} else {
-			profile.setTasteTags(tags);
+			profile.setTasteTags(normalized);
 			userProfileMapper.updateById(profile);
 		}
-		return tags;
+		return normalized;
 	}
 
 	public IdentityResponse getIdentity(Long userId) {
 		User user = requireUser(userId);
+		UserProfile profile = userProfileMapper.selectById(userId);
 		String blockedReason = permissionService.blockedReason(user);
 		return new IdentityResponse(
 				String.valueOf(user.getId()),
@@ -83,10 +85,17 @@ public class UserService {
 				isBlank(user.getCampusEmail()) ? null : user.getCampusEmail(),
 				user.getCollege(),
 				user.getGrade(),
-				getTasteCodes(userId),
+				tastes(profile),
 				blockedReason == null,
 				blockedReason == null,
 				blockedReason);
+	}
+
+	private List<String> tastes(UserProfile profile) {
+		if (profile == null || profile.getTasteTags() == null) {
+			return List.of();
+		}
+		return profile.getTasteTags();
 	}
 
 	private User requireUser(Long userId) {
@@ -95,13 +104,6 @@ public class UserService {
 			throw BizException.unauthorized("用户不存在");
 		}
 		return user;
-	}
-
-	private List<String> tasteCodes(UserProfile profile) {
-		if (profile == null || profile.getTasteTags() == null) {
-			return List.of();
-		}
-		return profile.getTasteTags();
 	}
 
 	private String verifyStatus(Integer value) {

@@ -1,9 +1,11 @@
 package com.szu.fandazi.common;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 
 /**
- * 口味标签：v2.1.1 的 user_profile.taste_tags 直接存英文枚举。
+ * 口味标签：v2.1 数据库直接存英文枚举。
  */
 public enum TasteTag {
 
@@ -12,20 +14,27 @@ public enum TasteTag {
 	VEGETARIAN,
 	HALAL;
 
-	public static String normalize(String code) {
+	public static boolean isValid(String code) {
 		if (code == null) {
-			throw new BizException("口味标签只允许 SPICY/LIGHT/VEGETARIAN/HALAL");
+			return false;
 		}
 		for (TasteTag tag : values()) {
 			if (tag.name().equals(code)) {
-				return tag.name();
+				return true;
 			}
 		}
-		throw new BizException("口味标签只允许 SPICY/LIGHT/VEGETARIAN/HALAL");
+		return false;
 	}
 
-	public static List<String> normalizeAll(List<String> codes) {
-		return codes.stream().map(TasteTag::normalize).distinct().toList();
+	public static List<String> normalize(List<String> codes) {
+		LinkedHashSet<String> unique = new LinkedHashSet<>();
+		for (String code : codes) {
+			if (!isValid(code)) {
+				throw new BizException("口味标签只允许 SPICY/LIGHT/VEGETARIAN/HALAL");
+			}
+			unique.add(code);
+		}
+		return new ArrayList<>(unique);
 	}
 
 }

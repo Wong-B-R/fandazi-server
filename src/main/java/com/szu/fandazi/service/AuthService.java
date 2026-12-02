@@ -13,10 +13,13 @@ import com.szu.fandazi.util.JwtUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -25,14 +28,19 @@ import java.util.concurrent.ThreadLocalRandom;
 @RequiredArgsConstructor
 public class AuthService {
 
-	private static final String CAMPUS_CODE_KEY = "campus:code:";
-	private static final Duration CAMPUS_CODE_TTL = Duration.ofMinutes(10);
+	private static final Duration CODE_TTL = Duration.ofMinutes(10);
+
+	private static final String CODE_KEY_PREFIX = "campus:code:";
+
+	private static final DefaultRedisScript<Long> VERIFY_SCRIPT = new DefaultRedisScript<>(
+			"if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end",
+			Long.class);
 
 	private final UserMapper userMapper;
 	private final UserProfileMapper userProfileMapper;
 	private final WxAuthService wxAuthService;
 	private final JwtUtil jwtUtil;
-	private final StringRedisTemplate redisTemplate;
+	private final StringRedisTemplate stringRedisTemplate;
 
 	@Transactional
 	public WxLoginResponse wxLogin(WxLoginRequest request) {
@@ -54,6 +62,7 @@ public class AuthService {
 			UserProfile profile = new UserProfile();
 			profile.setUserId(user.getId());
 			profile.setCreditScore(100);
+			profile.setViolationRecords("[]");
 			profile.setTasteTags(List.of());
 			userProfileMapper.insert(profile);
 		}
@@ -66,22 +75,33 @@ public class AuthService {
 	public void sendCode(Long userId, String email) {
 		requireUser(userId);
 		String code = String.format("%06d", ThreadLocalRandom.current().nextInt(1_000_000));
-		redisTemplate.opsForValue().set(CAMPUS_CODE_KEY + email, code, CAMPUS_CODE_TTL);
+		stringRedisTemplate.opsForValue().set(key(email), code, CODE_TTL);
 		log.info("校园邮箱验证码 email={}, code={}", email, code);
 	}
 
 	@Transactional
 	public void verifyCampus(Long userId, String email, String code) {
-		String cached = redisTemplate.opsForValue().getAndDelete(CAMPUS_CODE_KEY + email);
-		if (cached == null || !cached.equals(code)) {
+		Long matched = stringRedisTemplate.execute(
+				VERIFY_SCRIPT,
+				Collections.singletonList(key(email)),
+				code);
+		if (matched == null || matched != 1L) {
 			throw new BizException("验证码错误或已过期");
 		}
 		requireUser(userId);
-		userMapper.update(null, new LambdaUpdateWrapper<User>()
-				.eq(User::getId, userId)
-				.set(User::getCampusEmail, email)
-				.set(User::getVerified, 1)
-				.set(User::getVerifyStatus, 2));
+		try {
+			userMapper.update(null, new LambdaUpdateWrapper<User>()
+					.eq(User::getId, userId)
+					.set(User::getCampusEmail, email)
+					.set(User::getVerified, 1)
+					.set(User::getVerifyStatus, 2));
+		} catch (DuplicateKeyException e) {
+			throw new BizException("该校园邮箱已被其他账号认证");
+		}
+	}
+
+	private String key(String email) {
+		return CODE_KEY_PREFIX + email;
 	}
 
 	private User requireUser(Long userId) {

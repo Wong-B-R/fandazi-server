@@ -18,6 +18,8 @@ public class UserProfile {
 
 	private Integer creditScore;
 
+	private String violationRecords;
+
 	@TableField(typeHandler = JacksonTypeHandler.class)
 	private List<String> tasteTags;
 

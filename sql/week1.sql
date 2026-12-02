@@ -1,75 +1,10 @@
--- 第 1 周建表：账户 + 转盘用到的食堂数据
--- 组员7：在 MySQL 里执行本文件（库名必须是 fandazi）
-
-CREATE DATABASE IF NOT EXISTS fandazi
-  DEFAULT CHARACTER SET utf8mb4
-  DEFAULT COLLATE utf8mb4_unicode_ci;
-
-USE fandazi;
-
-CREATE TABLE IF NOT EXISTS user (
-  id            BIGINT PRIMARY KEY AUTO_INCREMENT,
-  openid        VARCHAR(64)  NOT NULL UNIQUE COMMENT '微信 openid',
-  nickname      VARCHAR(32)  NOT NULL DEFAULT '' COMMENT '昵称',
-  avatar        VARCHAR(255) NOT NULL DEFAULT '' COMMENT '头像',
-  college       VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '学院',
-  grade         VARCHAR(16)  NOT NULL DEFAULT '' COMMENT '年级，如 2024',
-  campus_email  VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '校园邮箱',
-  verified      TINYINT      NOT NULL DEFAULT 0 COMMENT '0未认证 1已认证',
-  credit_score  INT          NOT NULL DEFAULT 100 COMMENT '鸽子信用分',
-  created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-) COMMENT '用户';
-
-CREATE TABLE IF NOT EXISTS user_taste (
-  id         BIGINT PRIMARY KEY AUTO_INCREMENT,
-  user_id    BIGINT      NOT NULL,
-  tag        VARCHAR(16) NOT NULL COMMENT '爱吃辣/清淡/素食/清真等',
-  created_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY uk_user_tag (user_id, tag),
-  KEY idx_user (user_id)
-) COMMENT '口味标签，每人 1～5 个';
-
-CREATE TABLE IF NOT EXISTS email_code (
-  id         BIGINT PRIMARY KEY AUTO_INCREMENT,
-  email      VARCHAR(64) NOT NULL,
-  code       VARCHAR(8)  NOT NULL,
-  expire_at  DATETIME    NOT NULL,
-  used       TINYINT     NOT NULL DEFAULT 0,
-  created_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  KEY idx_email (email)
-) COMMENT '校园邮箱验证码';
-
-CREATE TABLE IF NOT EXISTS canteen (
-  id      BIGINT PRIMARY KEY AUTO_INCREMENT,
-  name    VARCHAR(32) NOT NULL UNIQUE,
-  enabled TINYINT     NOT NULL DEFAULT 1
-) COMMENT '食堂';
-
-CREATE TABLE IF NOT EXISTS stall (
-  id         BIGINT PRIMARY KEY AUTO_INCREMENT,
-  canteen_id BIGINT      NOT NULL,
-  name       VARCHAR(32) NOT NULL,
-  KEY idx_canteen (canteen_id)
-) COMMENT '窗口';
-
-CREATE TABLE IF NOT EXISTS dish (
-  id            BIGINT PRIMARY KEY AUTO_INCREMENT,
-  stall_id      BIGINT      NOT NULL,
-  name          VARCHAR(32) NOT NULL,
-  is_signature  TINYINT     NOT NULL DEFAULT 0 COMMENT '招牌菜',
-  KEY idx_stall (stall_id)
-) COMMENT '菜品';
-
-CREATE TABLE IF NOT EXISTS spin_log (
-  id         BIGINT PRIMARY KEY AUTO_INCREMENT,
-  user_id    BIGINT   NOT NULL,
-  canteen_id BIGINT   NOT NULL,
-  stall_id   BIGINT   NOT NULL,
-  dish_id    BIGINT   NOT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  KEY idx_user_time (user_id, created_at)
-) COMMENT '转盘记录，用来限制每天 5 次';
+-- 第 1 周脚本已废弃：v2.1 起不再使用 user_taste、email_code 及 user.credit_score 旧结构。
+-- v2.1 建库顺序：
+--   1. 新建并选中空库（例如 fandazi_v211）
+--   2. 执行 sql/v2.1.1-fixed.sql
+--   3. 执行 sql/v2.1.2-patch.sql
+--   4. 执行本文件，仅导入食堂/窗口/菜品种子数据
+-- 本文件不建表、不切换数据库；种子数据只应执行一次。
 
 INSERT INTO canteen (name) VALUES
   ('荔园食堂'),
