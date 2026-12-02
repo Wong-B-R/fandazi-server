@@ -1,6 +1,5 @@
 package com.szu.fandazi.service;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.szu.fandazi.common.BizException;
 import com.szu.fandazi.common.TasteTag;
@@ -9,16 +8,12 @@ import com.szu.fandazi.dto.MeResponse;
 import com.szu.fandazi.dto.UpdateProfileRequest;
 import com.szu.fandazi.entity.User;
 import com.szu.fandazi.entity.UserProfile;
-import com.szu.fandazi.entity.UserTaste;
 import com.szu.fandazi.mapper.UserMapper;
 import com.szu.fandazi.mapper.UserProfileMapper;
-import com.szu.fandazi.mapper.UserTasteMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 
 @Service
@@ -27,7 +22,6 @@ public class UserService {
 
 	private final UserMapper userMapper;
 	private final UserProfileMapper userProfileMapper;
-	private final UserTasteMapper userTasteMapper;
 	private final PermissionService permissionService;
 
 	public MeResponse getMe(Long userId) {
@@ -42,7 +36,7 @@ public class UserService {
 				user.getGrade(),
 				user.getVerifyStatus() != null && user.getVerifyStatus() == 2,
 				creditScore,
-				getTasteCodes(userId));
+				tasteCodes(profile));
 	}
 
 	@Transactional
@@ -57,28 +51,25 @@ public class UserService {
 	}
 
 	public List<String> getTasteCodes(Long userId) {
-		List<UserTaste> tastes = userTasteMapper.selectList(new LambdaQueryWrapper<UserTaste>()
-				.eq(UserTaste::getUserId, userId)
-				.orderByAsc(UserTaste::getId));
-		return TasteTag.toCodes(tastes.stream().map(UserTaste::getTag).toList());
+		return tasteCodes(userProfileMapper.selectById(userId));
 	}
 
 	@Transactional
 	public List<String> updateTastes(Long userId, List<String> codes) {
 		requireUser(userId);
-		LinkedHashSet<String> uniqueCodes = new LinkedHashSet<>(codes);
-		List<UserTaste> rows = new ArrayList<>();
-		for (String code : uniqueCodes) {
-			UserTaste taste = new UserTaste();
-			taste.setUserId(userId);
-			taste.setTag(TasteTag.toDb(code));
-			rows.add(taste);
+		List<String> tags = TasteTag.normalizeAll(codes);
+		UserProfile profile = userProfileMapper.selectById(userId);
+		if (profile == null) {
+			profile = new UserProfile();
+			profile.setUserId(userId);
+			profile.setCreditScore(100);
+			profile.setTasteTags(tags);
+			userProfileMapper.insert(profile);
+		} else {
+			profile.setTasteTags(tags);
+			userProfileMapper.updateById(profile);
 		}
-		userTasteMapper.delete(new LambdaQueryWrapper<UserTaste>().eq(UserTaste::getUserId, userId));
-		for (UserTaste row : rows) {
-			userTasteMapper.insert(row);
-		}
-		return getTasteCodes(userId);
+		return tags;
 	}
 
 	public IdentityResponse getIdentity(Long userId) {
@@ -104,6 +95,13 @@ public class UserService {
 			throw BizException.unauthorized("用户不存在");
 		}
 		return user;
+	}
+
+	private List<String> tasteCodes(UserProfile profile) {
+		if (profile == null || profile.getTasteTags() == null) {
+			return List.of();
+		}
+		return profile.getTasteTags();
 	}
 
 	private String verifyStatus(Integer value) {
