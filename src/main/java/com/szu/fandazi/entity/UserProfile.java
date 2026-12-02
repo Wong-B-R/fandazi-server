@@ -7,7 +7,6 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
 import lombok.Data;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 @Data
@@ -21,7 +20,5 @@ public class UserProfile {
 
 	@TableField(typeHandler = JacksonTypeHandler.class)
 	private List<String> tasteTags;
-
-	private LocalDateTime updatedAt;
 
 }
