@@ -6,7 +6,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.szu.fandazi.common.ApiException;
-import com.szu.fandazi.common.BizException;
 import com.szu.fandazi.dto.CreatePartyRequest;
 import com.szu.fandazi.entity.Canteen;
 import com.szu.fandazi.entity.Party;
@@ -315,34 +314,34 @@ public class PartyServiceImpl implements PartyService {
     @Transactional(rollbackFor = Exception.class)
     public PartyQuitResult quitParty(Long userId, Long partyId) {
         if (userId == null) {
-            throw new BizException(401, "未登录");
+            throw new ApiException(401, "UNAUTHORIZED", "未登录");
         }
 
         // 1. 悲观锁锁定饭局行，避免并发退出/取消把人数改乱
         Party party = partyMapper.selectByIdForUpdate(partyId);
         if (party == null) {
-            throw new BizException("PARTY_NOT_FOUND", "饭局不存在或已被删除");
+            throw new ApiException(404, "PARTY_NOT_FOUND", "饭局不存在或已被删除");
         }
         log.info("退出饭局 userId={} partyId={} ownerId={} status={}",
                 userId, partyId, party.getOwnerId(), party.getStatus());
 
-        // 2. 饭局状态校验
+        // 2. 饭局状态校验：已取消 / 已结束都算状态冲突，HTTP 409
         if (Integer.valueOf(STATUS_CANCELLED).equals(party.getStatus())) {
-            throw new BizException("PARTY_CANCELLED", "饭局已取消，无法退出");
+            throw new ApiException(409, "PARTY_CANCELLED", "饭局已取消，无法退出");
         }
         if (Integer.valueOf(STATUS_FINISHED).equals(party.getStatus()) || isMealTimePassed(party)) {
-            throw new BizException("PARTY_FINISHED", "饭局已结束，无法退出");
+            throw new ApiException(409, "PARTY_FINISHED", "饭局已结束，无法退出");
         }
 
-        // 3. 身份校验：发起人不能退出，应该走取消接口
+        // 3. 身份校验：发起人不能退出，应该走取消接口 → HTTP 403
         if (party.getOwnerId() != null && party.getOwnerId().equals(userId)) {
-            throw new BizException("PERMISSION_DENIED", "发起人不能退出饭局，请使用取消接口");
+            throw new ApiException(403, "PERMISSION_DENIED", "发起人不能退出饭局，请使用取消接口");
         }
 
-        // 4. 校验有效参与记录（left_at 为空才算还在局里）
+        // 4. 校验有效参与记录（left_at 为空才算还在局里），不在局里 → HTTP 409
         UserPartyRecord record = userPartyRecordMapper.selectValidRecord(userId, partyId);
         if (record == null) {
-            throw new BizException("NOT_MEMBER", "你未加入该饭局，无法退出");
+            throw new ApiException(409, "NOT_MEMBER", "你未加入该饭局，无法退出");
         }
 
         // 5. 更新饭局：成员串移除自己，人数减一
@@ -384,36 +383,40 @@ public class PartyServiceImpl implements PartyService {
     @Transactional(rollbackFor = Exception.class)
     public PartyCancelResult cancelParty(Long userId, Long partyId) {
         if (userId == null) {
-            throw new BizException(401, "未登录");
+            throw new ApiException(401, "UNAUTHORIZED", "未登录");
         }
 
         // 1. 悲观锁锁定饭局行
         Party party = partyMapper.selectByIdForUpdate(partyId);
         if (party == null) {
-            throw new BizException("PARTY_NOT_FOUND", "饭局不存在或已被删除");
+            throw new ApiException(404, "PARTY_NOT_FOUND", "饭局不存在或已被删除");
         }
         log.info("取消饭局 userId={} partyId={} ownerId={} status={}",
                 userId, partyId, party.getOwnerId(), party.getStatus());
 
-        // 2. 状态校验
+        // 2. 状态校验：已取消 / 已结束都算状态冲突，HTTP 409
         if (Integer.valueOf(STATUS_CANCELLED).equals(party.getStatus())) {
-            throw new BizException("PARTY_CANCELLED", "饭局已取消，请勿重复操作");
+            throw new ApiException(409, "PARTY_CANCELLED", "饭局已取消，请勿重复操作");
         }
         if (Integer.valueOf(STATUS_FINISHED).equals(party.getStatus()) || isMealTimePassed(party)) {
-            throw new BizException("PARTY_FINISHED", "饭局已结束，无法取消");
+            throw new ApiException(409, "PARTY_FINISHED", "饭局已结束，无法取消");
         }
 
-        // 3. 身份校验：只有发起人能取消
+        // 3. 身份校验：只有发起人能取消 → HTTP 403
         if (party.getOwnerId() == null || !party.getOwnerId().equals(userId)) {
-            throw new BizException("PERMISSION_DENIED", "仅饭局发起人可以取消饭局");
+            throw new ApiException(403, "PERMISSION_DENIED", "仅饭局发起人可以取消饭局");
         }
 
-        // 4. 只改状态和取消时间，成员、人数、参与记录都不动
+        // 4. 改状态和取消时间；成员串、人数保持原样（取消 ≠ 退出，不扣人数）
         party.setStatus(STATUS_CANCELLED);
         party.setCancelledAt(LocalDateTime.now(ZONE_SHANGHAI));
         partyMapper.updateById(party);
 
-        // 5. 组装返回
+        // 5. 把还挂着的参与记录统一打上退出时间，避免已取消饭局残留在"进行中"列表里
+        int closed = userPartyRecordMapper.closeActiveRecords(partyId, party.getCancelledAt());
+        log.info("取消饭局 partyId={} 关闭参与记录 {} 条", partyId, closed);
+
+        // 6. 组装返回
         PartyCancelResult result = new PartyCancelResult();
         result.setPartyId(String.valueOf(partyId));
         result.setStatus("CANCELLED");
@@ -455,7 +458,7 @@ public class PartyServiceImpl implements PartyService {
         try {
             profile.setViolationRecords(objectMapper.writeValueAsString(recordsArray));
         } catch (JsonProcessingException e) {
-            throw new BizException("SYSTEM_ERROR", "违规记录处理失败");
+            throw new ApiException(500, "SYSTEM_ERROR", "违规记录处理失败");
         }
         userProfileMapper.updateById(profile);
         log.info("用户 {} 饭局 {} 写入迟退违规记录", userId, partyId);

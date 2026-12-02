@@ -1,7 +1,6 @@
 package com.szu.fandazi.controller;
 
 import com.szu.fandazi.common.ApiException;
-import com.szu.fandazi.common.BizException;
 import com.szu.fandazi.common.Result;
 import com.szu.fandazi.common.UserContext;
 import com.szu.fandazi.dto.CreatePartyRequest;
@@ -73,13 +72,13 @@ public class PartyController {
     }
 
     /**
-     * 路径参数转 Long，非数字给 400，而不是抛 NumberFormatException 变成 500
+     * 路径参数转 Long，非数字给 HTTP 400，而不是抛 NumberFormatException 变成 500
      */
     private Long parsePartyId(String partyId) {
         try {
             return Long.parseLong(partyId);
         } catch (NumberFormatException e) {
-            throw new BizException(400, "partyId 格式不正确");
+            throw new ApiException(400, "BAD_REQUEST", "partyId 格式不正确");
         }
     }
 }
