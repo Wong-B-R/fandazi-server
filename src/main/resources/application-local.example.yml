@@ -13,7 +13,7 @@ spring:
 
 # 本地没有微信 secret 时留空，会按 code 生成独立测试 openid，便于双账号联调
 wx:
-  secret: 填你自己的
+  secret: ""
 
 jwt:
   secret: 填你自己的

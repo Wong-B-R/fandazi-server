@@ -11,7 +11,7 @@ public record UpdateProfileRequest(
 		@Size(max = 64, message = "学院长度不能超过 64")
 		String college,
 
-		@Pattern(regexp = "^\\s*$|^\\d{4}$", message = "年级必须为 4 位数字")
+		@Pattern(regexp = "^\\s*$|^\\s*\\d{4}\\s*$", message = "年级必须为 4 位数字")
 		String grade
 ) {
 

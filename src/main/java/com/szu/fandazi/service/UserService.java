@@ -17,7 +17,9 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -32,10 +34,10 @@ public class UserService {
 		UserProfile profile = userProfileMapper.selectById(userId);
 		return new MeResponse(
 				String.valueOf(user.getId()),
-				nullIfBlank(user.getNickname()),
+				emptyIfNull(user.getNickname()),
 				nullIfBlank(user.getAvatar()),
-				nullIfBlank(user.getCollege()),
-				nullIfBlank(user.getGrade()),
+				emptyIfNull(user.getCollege()),
+				emptyIfNull(user.getGrade()),
 				verifiedEmail(user),
 				verifyStatus(user.getVerifyStatus()),
 				accountStatus(user.getStatus()),
@@ -96,12 +98,12 @@ public class UserService {
 		UserProfile profile = userProfileMapper.selectById(userId);
 		return new IdentityResponse(
 				String.valueOf(user.getId()),
-				nullIfBlank(user.getNickname()),
+				emptyIfNull(user.getNickname()),
 				verifyStatus(user.getVerifyStatus()),
 				accountStatus(user.getStatus()),
 				verifiedEmail(user),
-				nullIfBlank(user.getCollege()),
-				nullIfBlank(user.getGrade()),
+				emptyIfNull(user.getCollege()),
+				emptyIfNull(user.getGrade()),
 				tastes(profile),
 				permissionService.profileCompleted(user));
 	}
@@ -119,15 +121,21 @@ public class UserService {
 			try {
 				userMapper.insert(user);
 			} catch (DuplicateKeyException e) {
-				user = findByOpenid(openid);
+				// 并发首登时对方刚提交，普通快照读在 REPEATABLE READ 下看不到，用当前读兜底
+				user = findByOpenidForUpdate(openid);
 				if (user == null) {
 					throw e;
 				}
-				fillMissing(user, request);
-				updateLoginFields(user);
+				Set<String> filled = fillMissing(user, request);
+				if (!filled.isEmpty()) {
+					updateLoginFields(user, filled);
+				}
 			}
-		} else if (fillMissing(user, request)) {
-			updateLoginFields(user);
+		} else {
+			Set<String> filled = fillMissing(user, request);
+			if (!filled.isEmpty()) {
+				updateLoginFields(user, filled);
+			}
 		}
 		ensureProfile(user.getId());
 		return user;
@@ -145,34 +153,48 @@ public class UserService {
 		return userMapper.selectOne(new LambdaQueryWrapper<User>().eq(User::getOpenid, openid));
 	}
 
-	private boolean fillMissing(User user, WxLoginRequest request) {
-		boolean changed = false;
+	private User findByOpenidForUpdate(String openid) {
+		return userMapper.selectOne(new LambdaQueryWrapper<User>()
+				.eq(User::getOpenid, openid)
+				.last("FOR UPDATE"));
+	}
+
+	private Set<String> fillMissing(User user, WxLoginRequest request) {
+		Set<String> filled = new HashSet<>();
 		if (isBlank(user.getNickname()) && hasText(request.nickname())) {
 			user.setNickname(request.nickname().trim());
-			changed = true;
+			filled.add("nickname");
 		}
 		if (isBlank(user.getAvatar()) && hasText(request.avatarUrl())) {
 			user.setAvatar(request.avatarUrl().trim());
-			changed = true;
+			filled.add("avatar");
 		}
 		if (isBlank(user.getCollege()) && hasText(request.college())) {
 			user.setCollege(request.college().trim());
-			changed = true;
+			filled.add("college");
 		}
 		if (isBlank(user.getGrade()) && hasText(request.grade())) {
 			user.setGrade(request.grade().trim());
-			changed = true;
+			filled.add("grade");
 		}
-		return changed;
+		return filled;
 	}
 
-	private void updateLoginFields(User user) {
-		userMapper.update(null, new LambdaUpdateWrapper<User>()
-				.eq(User::getId, user.getId())
-				.set(User::getNickname, user.getNickname())
-				.set(User::getAvatar, user.getAvatar())
-				.set(User::getCollege, user.getCollege())
-				.set(User::getGrade, user.getGrade()));
+	private void updateLoginFields(User user, Set<String> filled) {
+		LambdaUpdateWrapper<User> update = new LambdaUpdateWrapper<User>().eq(User::getId, user.getId());
+		if (filled.contains("nickname")) {
+			update.set(User::getNickname, user.getNickname());
+		}
+		if (filled.contains("avatar")) {
+			update.set(User::getAvatar, user.getAvatar());
+		}
+		if (filled.contains("college")) {
+			update.set(User::getCollege, user.getCollege());
+		}
+		if (filled.contains("grade")) {
+			update.set(User::getGrade, user.getGrade());
+		}
+		userMapper.update(null, update);
 	}
 
 	private void ensureProfile(Long userId) {
@@ -238,6 +260,10 @@ public class UserService {
 
 	private String nullIfBlank(String value) {
 		return isBlank(value) ? null : value;
+	}
+
+	private String emptyIfNull(String value) {
+		return value == null ? "" : value;
 	}
 
 }

@@ -22,9 +22,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Locale;
-import java.util.concurrent.ThreadLocalRandom;
 
 @Slf4j
 @Service
@@ -34,6 +34,7 @@ public class AuthService {
 	private static final Duration CODE_TTL = Duration.ofMinutes(5);
 	private static final Duration COOLDOWN_TTL = Duration.ofSeconds(60);
 	private static final int MAX_ATTEMPTS = 5;
+	private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
 	private static final String CODE_KEY_PREFIX = "campus:code:";
 	private static final String ATTEMPTS_KEY_PREFIX = "campus:attempts:";
@@ -77,7 +78,7 @@ public class AuthService {
 		if (!Boolean.TRUE.equals(acquired)) {
 			throw new BizException(HttpStatus.TOO_MANY_REQUESTS, ErrorCode.EMAIL_CODE_RATE_LIMITED, "发送过于频繁，请稍后再试");
 		}
-		String code = String.format("%06d", ThreadLocalRandom.current().nextInt(1_000_000));
+		String code = String.format(Locale.ROOT, "%06d", SECURE_RANDOM.nextInt(1_000_000));
 		stringRedisTemplate.opsForValue().set(codeKey(userId, email), code, CODE_TTL);
 		stringRedisTemplate.delete(attemptsKey(userId, email));
 		try {

@@ -104,6 +104,9 @@ public class GlobalExceptionHandler {
 	}
 
 	private ResponseEntity<Result<ValidationErrorData>> badRequest(List<ApiFieldError> errors) {
+		if (errors == null || errors.isEmpty()) {
+			errors = List.of(new ApiFieldError("request", "INVALID_FORMAT", "请求参数不合法"));
+		}
 		return ResponseEntity.badRequest()
 				.body(Result.fail(ErrorCode.VALIDATION_FAILED, "请求参数不合法", new ValidationErrorData(errors)));
 	}
