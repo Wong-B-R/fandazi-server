@@ -1,24 +1,18 @@
 package com.szu.fandazi.service;
 
 import com.szu.fandazi.dto.CreatePartyRequest;
+import com.szu.fandazi.dto.PartyCreateOutcome;
 import com.szu.fandazi.vo.PartyCancelResult;
-import com.szu.fandazi.vo.PartyCreatedResult;
-import com.szu.fandazi.vo.PartyQuitResult;
 
 public interface PartyService {
 
-    /**
-     * 发起饭局
-     */
-    PartyCreatedResult createParty(Long userId, CreatePartyRequest request);
+	/**
+	 * 发起饭局。字段错误通过返回值的 errors 传出，权限/食堂类错误直接抛 BizException。
+	 */
+	PartyCreateOutcome createParty(Long userId, CreatePartyRequest request);
 
-    /**
-     * 普通成员退出饭局
-     */
-    PartyQuitResult quitParty(Long userId, Long partyId);
-
-    /**
-     * 发起人取消饭局
-     */
-    PartyCancelResult cancelParty(Long userId, Long partyId);
+	/**
+	 * 发起人取消饭局。只改 status=3 与 cancelled_at，不动成员、人数和参加历史。
+	 */
+	PartyCancelResult cancelParty(Long userId, Long partyId);
 }

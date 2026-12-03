@@ -9,11 +9,13 @@ import lombok.Data;
 @TableName("canteen")
 public class Canteen {
 
-    @TableId(type = IdType.AUTO)
-    private Long id;
+	@TableId(type = IdType.AUTO)
+	private Long id;
 
-    private String name;
+	private String name;
 
-    /** 1 启用 0 停用 */
-    private Integer enabled;
+	private String location;
+
+	/** 1 启用 0 停用 */
+	private Integer enabled;
 }

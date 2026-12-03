@@ -8,9 +8,9 @@ import org.apache.ibatis.annotations.Select;
 @Mapper
 public interface PartyMapper extends BaseMapper<Party> {
 
-    /**
-     * 悲观锁查询饭局，用于修改数据前锁定行，避免并发退出/取消把人数改乱
-     */
-    @Select("SELECT * FROM party WHERE id = #{partyId} FOR UPDATE")
-    Party selectByIdForUpdate(Long partyId);
+	/**
+	 * 悲观锁读饭局：取消前锁住该行，避免并发取消/加入把状态和人数改乱。
+	 */
+	@Select("SELECT * FROM party WHERE id = #{partyId} FOR UPDATE")
+	Party selectByIdForUpdate(Long partyId);
 }
