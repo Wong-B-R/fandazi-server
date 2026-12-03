@@ -5,18 +5,22 @@ import com.szu.fandazi.common.Result;
 import com.szu.fandazi.common.UserContext;
 import com.szu.fandazi.dto.CreatePartyRequest;
 import com.szu.fandazi.dto.PartyCreateOutcome;
+import com.szu.fandazi.dto.PartyFieldError;
 import com.szu.fandazi.service.PartyCodes;
 import com.szu.fandazi.service.PartyService;
 import com.szu.fandazi.vo.PartyCancelResult;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -66,6 +70,19 @@ public class PartyController {
 		Result<PartyCancelResult> body = Result.ok(result);
 		body.setMessage("饭局已取消，成员历史已保留");
 		return body;
+	}
+
+	/**
+	 * 请求体不是合法 JSON（语法坏、顶层不是对象）时，公共处理器会退化成
+	 * data.errors={"request":"..."}，不符合契约的 errors 数组结构。
+	 * 这里在控制器内部兜住，统一成 data.errors=[{field,reason,message}]。
+	 * 只作用于本控制器的两个路由，不影响其他模块。
+	 */
+	@ExceptionHandler(HttpMessageNotReadableException.class)
+	public ResponseEntity<Result<Object>> handleUnreadableBody(HttpMessageNotReadableException ex) {
+		Result<Object> body = Result.fail(PartyCodes.VALIDATION_FAILED, "请检查填写内容",
+				Map.of("errors", List.of(new PartyFieldError("body", "INVALID_FORMAT", "请求体必须是合法的 JSON 对象"))));
+		return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
 	}
 
 	private Long currentUserId() {

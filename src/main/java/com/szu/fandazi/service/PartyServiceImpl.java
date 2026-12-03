@@ -1,6 +1,7 @@
 package com.szu.fandazi.service;
 
 import com.szu.fandazi.common.BizException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.szu.fandazi.dto.CreatePartyRequest;
 import com.szu.fandazi.dto.PartyCreateOutcome;
 import com.szu.fandazi.dto.PartyFieldError;
@@ -77,11 +78,16 @@ public class PartyServiceImpl implements PartyService {
 		// 3. 字段校验：一次性收集全部错误，不遇错即返
 		List<PartyFieldError> errors = new ArrayList<>();
 		LocalDateTime mealTime = null;
-		String mealTimeText = request == null ? null : request.getMealTime();
-		if (isBlank(mealTimeText)) {
+		JsonNode mealTimeNode = request == null ? null : request.getMealTime();
+		if (isAbsent(mealTimeNode)) {
+			errors.add(new PartyFieldError("mealTime", "REQUIRED", "mealTime 不能为空"));
+		} else if (!mealTimeNode.isTextual()) {
+			errors.add(new PartyFieldError("mealTime", "INVALID_FORMAT",
+					"mealTime 必须是 ISO 8601 字符串，不接受 JSON 数字"));
+		} else if (mealTimeNode.asText().isBlank()) {
 			errors.add(new PartyFieldError("mealTime", "REQUIRED", "mealTime 不能为空"));
 		} else {
-			mealTime = parseMealTime(mealTimeText);
+			mealTime = parseMealTime(mealTimeNode.asText());
 			if (mealTime == null) {
 				errors.add(new PartyFieldError("mealTime", "INVALID_FORMAT",
 						"mealTime 需为 ISO 8601 时间，例如 2026-12-03T12:00:00+08:00"));
@@ -92,34 +98,50 @@ public class PartyServiceImpl implements PartyService {
 
 		Long canteenId = null;
 		boolean canteenOverflow = false;
-		String canteenIdText = request == null ? null : request.getCanteenId();
-		if (isBlank(canteenIdText)) {
+		JsonNode canteenIdNode = request == null ? null : request.getCanteenId();
+		if (isAbsent(canteenIdNode)) {
 			errors.add(new PartyFieldError("canteenId", "REQUIRED", "canteenId 不能为空"));
-		} else if (!BIGINT_ID.matcher(canteenIdText.trim()).matches()) {
+		} else if (!canteenIdNode.isTextual()) {
+			// 契约 BigIntId：不接受 JSON 数字，必须是十进制字符串
+			errors.add(new PartyFieldError("canteenId", "INVALID_FORMAT",
+					"canteenId 必须是十进制非零正整数字符串，不接受 JSON 数字"));
+		} else if (!BIGINT_ID.matcher(canteenIdNode.asText().trim()).matches()) {
 			errors.add(new PartyFieldError("canteenId", "INVALID_FORMAT",
 					"canteenId 必须是十进制非零正整数串"));
 		} else {
 			try {
-				canteenId = Long.valueOf(canteenIdText.trim());
+				canteenId = Long.valueOf(canteenIdNode.asText().trim());
 			} catch (NumberFormatException overflow) {
 				// 19 位但超过 BIGINT 上限：格式合法、库内必然不存在，按 CANTEEN_NOT_FOUND 处理
 				canteenOverflow = true;
 			}
 		}
 
-		Integer capacity = request == null ? null : request.getCapacity();
-		if (capacity == null) {
+		Integer capacity = null;
+		JsonNode capacityNode = request == null ? null : request.getCapacity();
+		if (isAbsent(capacityNode)) {
 			errors.add(new PartyFieldError("capacity", "REQUIRED", "capacity 不能为空"));
-		} else if (capacity < MIN_CAPACITY || capacity > MAX_CAPACITY) {
-			errors.add(new PartyFieldError("capacity", "OUT_OF_RANGE", "人数上限（含发起人）必须是 2~6"));
+		} else if (!capacityNode.isIntegralNumber() || !capacityNode.canConvertToInt()) {
+			// 契约 type=integer："4"、"abc"、1.5 都算类型错，不能靠 Jackson 宽转
+			errors.add(new PartyFieldError("capacity", "INVALID_FORMAT", "capacity 必须是 2~6 的整数"));
+		} else {
+			capacity = capacityNode.asInt();
+			if (capacity < MIN_CAPACITY || capacity > MAX_CAPACITY) {
+				errors.add(new PartyFieldError("capacity", "OUT_OF_RANGE", "人数上限（含发起人）必须是 2~6"));
+			}
 		}
 
 		Integer payType = null;
-		String paymentMethod = request == null ? null : request.getPaymentMethod();
-		if (isBlank(paymentMethod)) {
+		JsonNode paymentNode = request == null ? null : request.getPaymentMethod();
+		if (isAbsent(paymentNode)) {
+			errors.add(new PartyFieldError("paymentMethod", "REQUIRED", "paymentMethod 不能为空"));
+		} else if (!paymentNode.isTextual()) {
+			errors.add(new PartyFieldError("paymentMethod", "INVALID_ENUM",
+					"付款方式只允许 AA / SEPARATE / OWNER_PAY"));
+		} else if (paymentNode.asText().isBlank()) {
 			errors.add(new PartyFieldError("paymentMethod", "REQUIRED", "paymentMethod 不能为空"));
 		} else {
-			payType = toPayType(paymentMethod.trim());
+			payType = toPayType(paymentNode.asText().trim());
 			if (payType == null) {
 				errors.add(new PartyFieldError("paymentMethod", "INVALID_ENUM",
 						"付款方式只允许 AA / SEPARATE / OWNER_PAY"));
@@ -127,17 +149,29 @@ public class PartyServiceImpl implements PartyService {
 		}
 
 		String stallName = null;
-		String rawStallName = request == null ? null : request.getStallName();
-		if (!isBlank(rawStallName)) {
-			stallName = rawStallName.trim();
-			if (codePointLength(stallName) > MAX_STALL_NAME_LENGTH) {
-				errors.add(new PartyFieldError("stallName", "TOO_LONG", "窗口名最多 32 个字"));
+		JsonNode stallNode = request == null ? null : request.getStallName();
+		if (!isAbsent(stallNode)) {
+			if (!stallNode.isTextual()) {
+				errors.add(new PartyFieldError("stallName", "INVALID_FORMAT", "stallName 必须是字符串"));
+			} else if (!stallNode.asText().isBlank()) {
+				stallName = stallNode.asText().trim();
+				if (codePointLength(stallName) > MAX_STALL_NAME_LENGTH) {
+					errors.add(new PartyFieldError("stallName", "TOO_LONG", "窗口名最多 32 个字"));
+				}
 			}
 		}
 
-		String remark = request == null || request.getRemark() == null ? "" : request.getRemark();
-		if (codePointLength(remark) > MAX_REMARK_LENGTH) {
-			errors.add(new PartyFieldError("remark", "TOO_LONG", "备注最多 255 个字"));
+		String remark = "";
+		JsonNode remarkNode = request == null ? null : request.getRemark();
+		if (!isAbsent(remarkNode)) {
+			if (!remarkNode.isTextual()) {
+				errors.add(new PartyFieldError("remark", "INVALID_FORMAT", "remark 必须是字符串"));
+			} else {
+				remark = remarkNode.asText();
+				if (codePointLength(remark) > MAX_REMARK_LENGTH) {
+					errors.add(new PartyFieldError("remark", "TOO_LONG", "备注最多 255 个字"));
+				}
+			}
 		}
 
 		if (!errors.isEmpty()) {
@@ -350,6 +384,11 @@ public class PartyServiceImpl implements PartyService {
 
 	private boolean isBlank(String text) {
 		return text == null || text.isBlank();
+	}
+
+	/** JSON 里"没有这个键"或"显式传 null"都算未填 */
+	private boolean isAbsent(JsonNode node) {
+		return node == null || node.isNull();
 	}
 
 	private int codePointLength(String text) {
