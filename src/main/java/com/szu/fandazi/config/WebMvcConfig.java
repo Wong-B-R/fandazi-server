@@ -18,6 +18,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
 				.addPathPatterns("/api/**")
 				.excludePathPatterns(
 						"/api/hello",
+						"/api/auth/wechat/login",
+						"/api/auth/wx-login",
 						"/api/dev/**"
 				);
 	}

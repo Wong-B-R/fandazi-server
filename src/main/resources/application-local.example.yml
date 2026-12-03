@@ -1,9 +1,23 @@
 spring:
   datasource:
+    url: jdbc:mysql://localhost:3306/fandazi_v211?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
     username: 填你自己的
     password: 填你自己的
 
+  # 需要真实发送校园邮箱验证码时取消注释并填写；不填则验证码打印在日志里
+  # mail:
+  #   host: smtp.example.com
+  #   port: 587
+  #   username: 填你自己的
+  #   password: 填你自己的
+
+# 本地没有微信 secret 时留空，会按 code 生成独立测试 openid，便于双账号联调
 wx:
-  secret: 填你自己的
+  secret: ""
+
 jwt:
   secret: 填你自己的
+
+# app:
+#   mail:
+#     from: no-reply@example.com

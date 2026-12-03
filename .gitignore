@@ -34,3 +34,10 @@ build/
 
 ### VS Code ###
 .vscode/
+
+.local/
+.test-output/
+.env
+
+__pycache__/
+*.pyc

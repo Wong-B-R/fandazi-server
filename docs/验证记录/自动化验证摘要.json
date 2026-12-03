@@ -1,0 +1,101 @@
+{
+  "passed": 14,
+  "requestCount": 131,
+  "coveredOperations": [
+    "DELETE /api/parties/{partyId}/members/me",
+    "GET /api/canteens",
+    "GET /api/me/identity",
+    "GET /api/me/parties/created",
+    "GET /api/me/parties/joined",
+    "GET /api/me/profile",
+    "GET /api/parties",
+    "GET /api/parties/{partyId}",
+    "PATCH /api/me/profile",
+    "POST /api/auth/wechat/login",
+    "POST /api/me/campus-email/code",
+    "POST /api/me/campus-email/verify",
+    "POST /api/parties",
+    "POST /api/parties/{partyId}/cancel",
+    "POST /api/parties/{partyId}/members",
+    "POST /api/spin",
+    "PUT /api/me/taste-tags"
+  ],
+  "schemaValidation": "Required fields, JSON types, enums, patterns, bounds, allOf and response alternatives; not a complete OpenAPI validator. Known OpenAPI nullable semantics supported.",
+  "schedulerEvidence": {
+    "observedSeconds": 22.34,
+    "partyStatuses": {
+      "9003": "4",
+      "9004": "4",
+      "9005": "3",
+      "9006": "1",
+      "9007": "4"
+    },
+    "membershipAndHistoryUnchanged": true
+  },
+  "results": [
+    {
+      "name": "Authentication and trace envelope",
+      "passed": true
+    },
+    {
+      "name": "Empty pages, invalid pagination and IDs on MySQL",
+      "passed": true
+    },
+    {
+      "name": "Creation transaction, strict types, optional fields and profile gate",
+      "passed": true
+    },
+    {
+      "name": "Profile, identity, taste tags and enabled canteens",
+      "passed": true
+    },
+    {
+      "name": "Cancellation preserves participants/history and does not impose profile gate",
+      "passed": true
+    },
+    {
+      "name": "Last-seat concurrency, duplicate join, exit history and rejoin",
+      "passed": true
+    },
+    {
+      "name": "History/profile failures roll back all exit changes",
+      "passed": true
+    },
+    {
+      "name": "Late-exit ledger schema, deduplication and unchanged credit",
+      "passed": true
+    },
+    {
+      "name": "Distinct public/personal sorting, OR tags and half-open lunch window",
+      "passed": true
+    },
+    {
+      "name": "Email-code binding, 300-second expiry, cooldown and attempt limit",
+      "passed": true
+    },
+    {
+      "name": "Same-user certification cannot overwrite; cross-user email uniqueness",
+      "passed": true
+    },
+    {
+      "name": "Concurrent first login creates one account/profile and preserves existing fields",
+      "passed": true
+    },
+    {
+      "name": "Unverified spin, signature/exclusion rules and concurrent daily limit",
+      "passed": true
+    },
+    {
+      "name": "Per-minute status persistence preserves cancelled/future parties and member history",
+      "passed": true
+    }
+  ],
+  "javaTests": {
+    "run": 25,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "verifiedAt": "2026-12-03T18:39:00+08:00",
+  "schedulerLog": "Finished 4 expired parties, cutoff=2026-12-03T18:39; actual scheduled invocation at 18:39:00.020+08:00"
+}
