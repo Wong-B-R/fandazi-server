@@ -106,7 +106,10 @@ if __name__=='__main__':
     else:
         services()
         if args.action!='services':
-            if not args.skip_build: build()
+            jar=ROOT/'target/fandazi-server-0.0.1-SNAPSHOT.jar'
+            if not args.skip_build or not jar.exists():
+                if args.skip_build: print('No prebuilt JAR found; building from source first.',flush=True)
+                build()
             database='fandazi_integration_test' if args.action=='test' else 'fandazi_integration'
             if args.action=='test':
                 # This command explicitly resets its own disposable test database only.

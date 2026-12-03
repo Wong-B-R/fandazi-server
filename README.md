@@ -4,10 +4,10 @@
 
 ## 启动
 
-需要 JDK 17+、Python 3.9+、已启动的 Docker Desktop。交付包已含 JAR，无需先安装 Maven 或 npm。双击“启动后端.cmd”，或在本目录运行：
+需要 JDK 17+、Python 3.9+、已启动的 Docker Desktop。本地交付 ZIP 已含 JAR；从 GitHub 克隆或下载源码时，脚本会通过 Maven Wrapper 首次构建，无需手动安装 Maven 或 npm，首次需联网下载依赖。双击“启动后端.cmd”，或在本目录运行：
 
 ```powershell
-python scripts/local.py start --skip-build
+python scripts/local.py start
 ```
 
 后端地址 http://127.0.0.1:18080；MySQL 端口 13416，Redis 端口 17389，均只监听本机。首次启动自动创建独立数据库 fandazi_integration 并导入样例；后续保留本地记录，不连接或迁移你们原来的库。
@@ -42,3 +42,9 @@ Windows UTF-8 已由 .mvn/jvm.config 与 local.py 统一设置。Maven 运行 21
 ## 真实外部服务
 
 本地无 WX_SECRET 时使用替代微信身份；SMTP 未配置时验证码仅写本地日志。真实微信 code2session 与实际邮件投递尚未验证。通过环境变量或 Git 忽略的 application-local.yml 配置 WX_SECRET、MAIL_HOST、MAIL_PORT、MAIL_USERNAME、MAIL_PASSWORD、MAIL_FROM。真实部署另配数据库账号、JWT_SECRET，并使用不启用 local/test 的环境。真机需可访问的服务地址和合法 HTTPS 域名。
+
+## 配套仓库与审阅
+
+配套前端：https://github.com/Wong-B-R/fandazi-miniprogram/tree/integration/backend-contract-20261203
+
+本分支为独立整合候选版，未合并到 main。旧待办已归档至 docs/历史记录，当前范围见 docs/当前交付说明.md。
