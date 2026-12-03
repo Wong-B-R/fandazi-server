@@ -94,7 +94,8 @@ public class AuthService {
 
 	@Transactional
 	public CampusVerifyResponse verifyCampus(Long userId, String rawEmail, String code) {
-		User user = userService.requireUser(userId);
+		User user = userMapper.selectForUpdate(userId);
+        if (user == null) throw BizException.unauthorized("用户不存在");
 		String email = normalizeEmail(rawEmail);
 		if (user.getVerifyStatus() != null && user.getVerifyStatus() == 2) {
 			if (email.equalsIgnoreCase(user.getCampusEmail())) {

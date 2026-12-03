@@ -1,6 +1,7 @@
 package com.szu.fandazi.controller;
 
-import com.szu.fandazi.common.ApiException;
+import com.szu.fandazi.common.BizException;
+import org.springframework.http.HttpStatus;
 import com.szu.fandazi.common.Result;
 import com.szu.fandazi.common.UserContext;
 import com.szu.fandazi.service.PartyMemberService;
@@ -36,7 +37,7 @@ public class PartyMemberController {
     /**
      * 加入饭局。
      * 成功返回 HTTP 201（契约规定创建类操作用 201）。
-     * 失败由 ApiException 抛出，由 GlobalExceptionHandler 映射成真实的 4xx 状态码。
+     * 失败由 BizException 抛出，由 GlobalExceptionHandler 映射成真实的 4xx 状态码。
      */
     @PostMapping("/{partyId}/members")
     public ResponseEntity<Result<PartyJoinResult>> joinParty(@PathVariable("partyId") String partyId) {
@@ -54,7 +55,7 @@ public class PartyMemberController {
     private Long requireUserId() {
         Long userId = UserContext.get();
         if (userId == null) {
-            throw new ApiException(401, "UNAUTHORIZED", "请先登录");
+            throw new BizException(HttpStatus.valueOf(401), "UNAUTHORIZED", "请先登录");
         }
         return userId;
     }
@@ -69,12 +70,12 @@ public class PartyMemberController {
      */
     private Long parsePartyId(String raw) {
         if (raw == null || !BIGINT_ID.matcher(raw.trim()).matches()) {
-            throw new ApiException(404, "PARTY_NOT_FOUND", "饭局ID格式非法或不存在");
+            throw new BizException(HttpStatus.valueOf(404), "PARTY_NOT_FOUND", "饭局ID格式非法或不存在");
         }
         try {
             return Long.valueOf(raw.trim());
         } catch (NumberFormatException overflow) {
-            throw new ApiException(404, "PARTY_NOT_FOUND", "饭局ID格式非法或不存在");
+            throw new BizException(HttpStatus.valueOf(404), "PARTY_NOT_FOUND", "饭局ID格式非法或不存在");
         }
     }
 }

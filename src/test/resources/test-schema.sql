@@ -1,3 +1,4 @@
+CREATE ALIAS IF NOT EXISTS JSON_CONTAINS FOR "com.szu.fandazi.TestJsonFunctions.contains";
 -- 仅用于 H2 内存测试：按 v2.1.1 实体建模，去掉 MySQL 8 专有 CHECK/多值索引，不动团队数据库
 DROP TABLE IF EXISTS user_party_record;
 DROP TABLE IF EXISTS party;

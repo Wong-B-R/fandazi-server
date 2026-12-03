@@ -17,9 +17,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -108,38 +106,21 @@ public class UserService {
 				permissionService.profileCompleted(user));
 	}
 
-	@Transactional
-	public User loginOrCreate(String openid, WxLoginRequest request) {
-		User user = findByOpenid(openid);
-		if (user == null) {
-			user = new User();
-			user.setOpenid(openid);
-			user.setStatus(1);
-			user.setVerifyStatus(0);
-			user.setVerified(0);
-			fillMissing(user, request);
-			try {
-				userMapper.insert(user);
-			} catch (DuplicateKeyException e) {
-				// 并发首登时对方刚提交，普通快照读在 REPEATABLE READ 下看不到，用当前读兜底
-				user = findByOpenidForUpdate(openid);
-				if (user == null) {
-					throw e;
-				}
-				Set<String> filled = fillMissing(user, request);
-				if (!filled.isEmpty()) {
-					updateLoginFields(user, filled);
-				}
-			}
-		} else {
-			Set<String> filled = fillMissing(user, request);
-			if (!filled.isEmpty()) {
-				updateLoginFields(user, filled);
-			}
-		}
-		ensureProfile(user.getId());
-		return user;
-	}
+    @Transactional
+    public User loginOrCreate(String openid, WxLoginRequest request) {
+        User incoming = new User();
+        incoming.setOpenid(openid);
+        incoming.setNickname(request.nickname());
+        incoming.setAvatar(request.avatarUrl());
+        incoming.setCollege(request.college());
+        incoming.setGrade(request.grade());
+        userMapper.upsertLoginFields(incoming);
+        User user = findByOpenid(openid);
+        if (user == null) throw new IllegalStateException("Login upsert returned no account");
+        if (!Integer.valueOf(1).equals(user.getStatus())) throw BizException.forbidden("账户状态异常");
+        ensureProfile(user.getId());
+        return user;
+    }
 
 	public User requireUser(Long userId) {
 		User user = userMapper.selectById(userId);
@@ -151,50 +132,6 @@ public class UserService {
 
 	private User findByOpenid(String openid) {
 		return userMapper.selectOne(new LambdaQueryWrapper<User>().eq(User::getOpenid, openid));
-	}
-
-	private User findByOpenidForUpdate(String openid) {
-		return userMapper.selectOne(new LambdaQueryWrapper<User>()
-				.eq(User::getOpenid, openid)
-				.last("FOR UPDATE"));
-	}
-
-	private Set<String> fillMissing(User user, WxLoginRequest request) {
-		Set<String> filled = new HashSet<>();
-		if (isBlank(user.getNickname()) && hasText(request.nickname())) {
-			user.setNickname(request.nickname().trim());
-			filled.add("nickname");
-		}
-		if (isBlank(user.getAvatar()) && hasText(request.avatarUrl())) {
-			user.setAvatar(request.avatarUrl().trim());
-			filled.add("avatar");
-		}
-		if (isBlank(user.getCollege()) && hasText(request.college())) {
-			user.setCollege(request.college().trim());
-			filled.add("college");
-		}
-		if (isBlank(user.getGrade()) && hasText(request.grade())) {
-			user.setGrade(request.grade().trim());
-			filled.add("grade");
-		}
-		return filled;
-	}
-
-	private void updateLoginFields(User user, Set<String> filled) {
-		LambdaUpdateWrapper<User> update = new LambdaUpdateWrapper<User>().eq(User::getId, user.getId());
-		if (filled.contains("nickname")) {
-			update.set(User::getNickname, user.getNickname());
-		}
-		if (filled.contains("avatar")) {
-			update.set(User::getAvatar, user.getAvatar());
-		}
-		if (filled.contains("college")) {
-			update.set(User::getCollege, user.getCollege());
-		}
-		if (filled.contains("grade")) {
-			update.set(User::getGrade, user.getGrade());
-		}
-		userMapper.update(null, update);
 	}
 
 	private void ensureProfile(Long userId) {

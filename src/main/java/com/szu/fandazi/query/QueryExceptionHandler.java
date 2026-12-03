@@ -8,12 +8,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-/**
- * 查询侧校验错误适配。
- * 郭锦旋的公共 GlobalExceptionHandler 目前把 ValidationErrorData.errors 定为 Map，
- * 而新契约要求 errors[]（field/reason/message）。这里只处理我自己抛的校验异常，
- * 不动任何公共文件；等公共基座补齐后可删除本类。
- */
+/** 查询专用参数校验错误；与公共基座保持相同的 data.errors 数组结构。 */
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @RestControllerAdvice
 public class QueryExceptionHandler {

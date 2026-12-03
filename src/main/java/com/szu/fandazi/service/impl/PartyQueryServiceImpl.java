@@ -1,6 +1,5 @@
 package com.szu.fandazi.service.impl;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.szu.fandazi.common.BizException;
 import com.szu.fandazi.dto.MyCreatedPartyVO;
 import com.szu.fandazi.dto.MyJoinedPartyVO;
@@ -13,14 +12,14 @@ import com.szu.fandazi.dto.PageData;
 import com.szu.fandazi.entity.Canteen;
 import com.szu.fandazi.entity.Party;
 import com.szu.fandazi.entity.User;
-import com.szu.fandazi.entity.UserPartyRecord;
 import com.szu.fandazi.entity.UserProfile;
 import com.szu.fandazi.mapper.CanteenMapper;
 import com.szu.fandazi.mapper.PartyMapper;
 import com.szu.fandazi.mapper.UserMapper;
-import com.szu.fandazi.mapper.UserPartyRecordMapper;
 import com.szu.fandazi.mapper.UserProfileMapper;
 import com.szu.fandazi.query.PartyMemberIds;
+import com.szu.fandazi.query.PartyReadRepository;
+import org.springframework.transaction.annotation.Transactional;
 import com.szu.fandazi.query.QueryValidator;
 import com.szu.fandazi.query.ValidatedQuery;
 import com.szu.fandazi.service.PartyQueryService;
@@ -29,14 +28,12 @@ import org.springframework.beans.BeanUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,7 +41,7 @@ import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-/** 第 3 周查询实现：只读必要列、先过滤排序再分页、当前成员一律看 member_ids */
+/** 第 3 周查询实现：数据库先过滤排序分页，再批量补齐当前页关联信息、当前成员一律看 member_ids */
 @Service
 @RequiredArgsConstructor
 public class PartyQueryServiceImpl implements PartyQueryService {
@@ -53,50 +50,19 @@ public class PartyQueryServiceImpl implements PartyQueryService {
 	private static final ZoneOffset OFFSET_SHANGHAI = ZoneOffset.ofHours(8);
 	private static final DateTimeFormatter OUTPUT_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX");
 
-	/** 公共列表：报名中 → 满员 → 终态；组内活跃按时间/id 升序，终态按时间/id 降序 */
-	private static final Comparator<Party> PARTY_ORDER = (a, b) -> {
-		int ga = group(a);
-		int gb = group(b);
-		if (ga != gb) {
-			return Integer.compare(ga, gb);
-		}
-		int direction = isTerminal(a) ? -1 : 1;
-		int byTime = compareTime(a.getMealTime(), b.getMealTime());
-		if (byTime != 0) {
-			return byTime * direction;
-		}
-		return Long.compare(a.getId() == null ? 0L : a.getId(), b.getId() == null ? 0L : b.getId()) * direction;
-	};
-
 	private final PartyMapper partyMapper;
-	private final UserPartyRecordMapper userPartyRecordMapper;
+	private final PartyReadRepository readRepository;
 	private final UserMapper userMapper;
 	private final UserProfileMapper userProfileMapper;
 	private final CanteenMapper canteenMapper;
 
-	@Override
-	public PageData<PartySummaryVO> list(PartyQuery query) {
-		ValidatedQuery v = QueryValidator.validate(query, 20);
-
-		LambdaQueryWrapper<Party> wrapper = new LambdaQueryWrapper<>();
-		wrapper.eq(v.canteenId() != null, Party::getCanteenId, v.canteenId());
-		applyTimeFilter(wrapper, v.timeFilter());
-
-		// 只查必要列，避免把整张表/画像文本拉进列表查询
-		wrapper.select(Party::getId, Party::getOwnerId, Party::getMealTime, Party::getCanteenId,
-				Party::getWindowName, Party::getMaxCount, Party::getCurrentCount, Party::getStatus);
-
-		List<Party> all = partyMapper.selectList(wrapper);
-		Map<Long, UserProfile> profiles = loadProfiles(ownerIds(all));
-		List<Party> filtered = all.stream()
-				.filter(p -> !v.onlyRecruiting() || "RECRUITING".equals(effectiveStatus(p)))
-				.filter(p -> matchesTags(profiles.get(p.getOwnerId()), v.tasteTags()))
-				.sorted(PARTY_ORDER)
-				.toList();
-
-		List<Party> slice = slice(filtered, v);
-		return PageData.of(v.page(), v.pageSize(), filtered.size(), enrichSummaries(slice));
-	}
+    @Override
+    @Transactional(readOnly=true)
+    public PageData<PartySummaryVO> list(PartyQuery query) {
+        ValidatedQuery v=QueryValidator.validate(query,20);
+        PartyReadRepository.Page page=readRepository.publicPage(v);
+        return PageData.of(v.page(),v.pageSize(),page.total(),enrichSummaries(page.rows().stream().map(PartyReadRepository.Row::party).toList()));
+    }
 
 	@Override
 	public PartyDetailVO detail(String partyId) {
@@ -132,76 +98,38 @@ public class PartyQueryServiceImpl implements PartyQueryService {
 		return vo;
 	}
 
-	@Override
-	public PageData<MyCreatedPartyVO> created(PartyQuery query, Long userId) {
-		ValidatedQuery v = QueryValidator.validate(query, 10);
-		LambdaQueryWrapper<Party> wrapper = new LambdaQueryWrapper<Party>()
-				.eq(Party::getOwnerId, userId)
-				.select(Party::getId, Party::getOwnerId, Party::getMealTime, Party::getCanteenId,
-						Party::getWindowName, Party::getMaxCount, Party::getCurrentCount, Party::getStatus);
-		List<Party> all = partyMapper.selectList(wrapper);
-		List<Party> sorted = all.stream().sorted(PARTY_ORDER).toList();
-		List<Party> slice = slice(sorted, v);
+    @Override
+    @Transactional(readOnly=true)
+    public PageData<MyCreatedPartyVO> created(PartyQuery query,Long userId) {
+        ValidatedQuery v=QueryValidator.validate(query,10);
+        PartyReadRepository.Page page=readRepository.createdPage(v,userId);
+        List<Party> parties=page.rows().stream().map(PartyReadRepository.Row::party).toList();
+        OwnerContext context=loadContext(parties);
+        User me=userMapper.selectById(userId);
+        boolean eligible=me!=null && Integer.valueOf(2).equals(me.getVerifyStatus()) && Integer.valueOf(1).equals(me.getStatus());
+        List<MyCreatedPartyVO> result=new ArrayList<>();
+        for(Party party:parties) {
+            MyCreatedPartyVO vo=new MyCreatedPartyVO();BeanUtils.copyProperties(toSummary(party,context),vo);
+            vo.setCanCancel(eligible && isActive(party));result.add(vo);
+        }
+        return PageData.of(v.page(),v.pageSize(),page.total(),result);
+    }
 
-		User me = userMapper.selectById(userId);
-		boolean eligible = me != null
-				&& Integer.valueOf(2).equals(me.getVerifyStatus())
-				&& Integer.valueOf(1).equals(me.getStatus());
-		OwnerContext context = loadContext(slice);
-		List<MyCreatedPartyVO> vos = new ArrayList<>();
-		for (Party party : slice) {
-			MyCreatedPartyVO vo = new MyCreatedPartyVO();
-			BeanUtils.copyProperties(toSummary(party, context), vo);
-			vo.setCanCancel(eligible && isActive(party));
-			vos.add(vo);
-		}
-		return PageData.of(v.page(), v.pageSize(), sorted.size(), vos);
-	}
-
-	@Override
-	public PageData<MyJoinedPartyVO> joined(PartyQuery query, Long userId) {
-		ValidatedQuery v = QueryValidator.validate(query, 10);
-		List<UserPartyRecord> records = userPartyRecordMapper.selectList(
-				new LambdaQueryWrapper<UserPartyRecord>()
-						.eq(UserPartyRecord::getUserId, userId)
-						.select(UserPartyRecord::getPartyId, UserPartyRecord::getLeftAt));
-		if (records.isEmpty()) {
-			return PageData.of(v.page(), v.pageSize(), 0, List.of());
-		}
-
-		Map<Long, LocalDateTime> leftAtByParty = new HashMap<>();
-		for (UserPartyRecord record : records) {
-			if (record.getPartyId() != null) {
-				leftAtByParty.putIfAbsent(record.getPartyId(), record.getLeftAt());
-			}
-		}
-		List<Party> parties = partyMapper.selectBatchIds(leftAtByParty.keySet()).stream()
-				.filter(Objects::nonNull)
-				.filter(p -> !Objects.equals(p.getOwnerId(), userId))
-				.toList();
-
-		List<JoinedRow> rows = parties.stream()
-				.map(p -> new JoinedRow(p, leftAtByParty.get(p.getId())))
-				.filter(row -> v.includeHistory() || isCurrent(row, userId))
-				.sorted(joinedOrder(userId))
-				.toList();
-		List<JoinedRow> slice = slice(rows, v);
-		OwnerContext context = loadContext(slice.stream().map(JoinedRow::party).toList());
-
-		List<MyJoinedPartyVO> vos = new ArrayList<>();
-		for (JoinedRow row : slice) {
-			MyJoinedPartyVO vo = new MyJoinedPartyVO();
-			BeanUtils.copyProperties(toSummary(row.party(), context), vo);
-			vo.setLeftAt(formatTime(row.leftAt()));
-			vos.add(vo);
-		}
-		return PageData.of(v.page(), v.pageSize(), rows.size(), vos);
-	}
+    @Override
+    @Transactional(readOnly=true)
+    public PageData<MyJoinedPartyVO> joined(PartyQuery query,Long userId) {
+        ValidatedQuery v=QueryValidator.validate(query,10);
+        PartyReadRepository.Page page=readRepository.joinedPage(v,userId);
+        OwnerContext context=loadContext(page.rows().stream().map(PartyReadRepository.Row::party).toList());
+        List<MyJoinedPartyVO> result=new ArrayList<>();
+        for(PartyReadRepository.Row row:page.rows()) {
+            MyJoinedPartyVO vo=new MyJoinedPartyVO();BeanUtils.copyProperties(toSummary(row.party(),context),vo);
+            vo.setLeftAt(formatTime(row.leftAt()));result.add(vo);
+        }
+        return PageData.of(v.page(),v.pageSize(),page.total(),result);
+    }
 
 	// ---------------- 内部工具 ----------------
-
-	private record JoinedRow(Party party, LocalDateTime leftAt) {
-	}
 
 	private record OwnerContext(Map<Long, User> users, Map<Long, UserProfile> profiles, Map<Long, Canteen> canteens) {
 	}
@@ -211,7 +139,7 @@ public class PartyQueryServiceImpl implements PartyQueryService {
 		List<Long> canteenIds = parties.stream().map(Party::getCanteenId)
 				.filter(Objects::nonNull).distinct().toList();
 		Map<Long, Canteen> canteens = new HashMap<>();
-		for (Canteen canteen : canteenMapper.selectBatchIds(canteenIds)) {
+		for (Canteen canteen : canteenIds.isEmpty() ? List.<Canteen>of() : canteenMapper.selectBatchIds(canteenIds)) {
 			canteens.put(canteen.getId(), canteen);
 		}
 		return new OwnerContext(loadUsers(owners), loadProfiles(owners), canteens);
@@ -278,35 +206,6 @@ public class PartyQueryServiceImpl implements PartyQueryService {
 		return parties.stream().map(Party::getOwnerId).filter(Objects::nonNull).distinct().toList();
 	}
 
-	private boolean matchesTags(UserProfile profile, List<String> wanted) {
-		if (wanted.isEmpty()) {
-			return true;
-		}
-		List<String> actual = tasteTags(profile);
-		return wanted.stream().anyMatch(actual::contains);
-	}
-
-	private void applyTimeFilter(LambdaQueryWrapper<Party> wrapper, String timeFilter) {
-		if (timeFilter == null) {
-			return;
-		}
-		LocalDate today = LocalDate.now(ZONE_SHANGHAI);
-		switch (timeFilter) {
-			case "TODAY_LUNCH" -> wrapper
-					.ge(Party::getMealTime, today.atTime(11, 0))
-					.lt(Party::getMealTime, today.atTime(14, 0));
-			case "TODAY_DINNER" -> wrapper
-					.ge(Party::getMealTime, today.atTime(17, 0))
-					.lt(Party::getMealTime, today.atTime(20, 0));
-			case "TOMORROW" -> wrapper
-					.ge(Party::getMealTime, today.plusDays(1).atStartOfDay())
-					.lt(Party::getMealTime, today.plusDays(2).atStartOfDay());
-			default -> {
-				// 已在 QueryValidator 拦掉，不会走到这里
-			}
-		}
-	}
-
 	/** status=1/2 但已过 mealTime 时即时派生 FINISHED；status=3 永远是 CANCELLED */
 	private static String effectiveStatus(Party party) {
 		Integer status = party.getStatus();
@@ -325,53 +224,8 @@ public class PartyQueryServiceImpl implements PartyQueryService {
 		return status == 2 ? "FULL" : "RECRUITING";
 	}
 
-	private static boolean isTerminal(Party party) {
-		String status = effectiveStatus(party);
-		return "CANCELLED".equals(status) || "FINISHED".equals(status);
-	}
-
 	private static boolean isActive(Party party) {
 		return "RECRUITING".equals(effectiveStatus(party)) || "FULL".equals(effectiveStatus(party));
-	}
-
-	private boolean isCurrent(JoinedRow row, Long userId) {
-		return row.leftAt() == null
-				&& isActive(row.party())
-				&& PartyMemberIds.contains(row.party().getMemberIds(), userId);
-	}
-
-	private Comparator<JoinedRow> joinedOrder(Long userId) {
-		return (a, b) -> {
-			boolean currentA = isCurrent(a, userId);
-			boolean currentB = isCurrent(b, userId);
-			if (currentA != currentB) {
-				return currentA ? -1 : 1;
-			}
-			int direction = currentA ? 1 : -1;
-			int byTime = compareTime(a.party().getMealTime(), b.party().getMealTime());
-			if (byTime != 0) {
-				return byTime * direction;
-			}
-			return Long.compare(a.party().getId(), b.party().getId()) * direction;
-		};
-	}
-
-	private static int group(Party party) {
-		String status = effectiveStatus(party);
-		return "RECRUITING".equals(status) ? 0 : "FULL".equals(status) ? 1 : 2;
-	}
-
-	private static int compareTime(LocalDateTime a, LocalDateTime b) {
-		if (a == null && b == null) {
-			return 0;
-		}
-		if (a == null) {
-			return 1;
-		}
-		if (b == null) {
-			return -1;
-		}
-		return a.compareTo(b);
 	}
 
 	private static String paymentMethod(Integer payType) {
@@ -388,12 +242,6 @@ public class PartyQueryServiceImpl implements PartyQueryService {
 
 	private static String formatTime(LocalDateTime time) {
 		return time == null ? null : OffsetDateTime.of(time, OFFSET_SHANGHAI).format(OUTPUT_TIME);
-	}
-
-	private static <T> List<T> slice(List<T> source, ValidatedQuery v) {
-		long from = Math.min((long) (v.page() - 1) * v.pageSize(), source.size());
-		long to = Math.min(from + v.pageSize(), source.size());
-		return new ArrayList<>(source.subList((int) from, (int) to));
 	}
 
 	private static BizException notFound() {

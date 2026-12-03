@@ -3,7 +3,9 @@ package com.szu.fandazi.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.szu.fandazi.common.ApiException;
+import com.szu.fandazi.common.BizException;
+import com.szu.fandazi.common.MemberIds;
+import org.springframework.http.HttpStatus;
 import com.szu.fandazi.dto.JoinUserState;
 import com.szu.fandazi.entity.Party;
 import com.szu.fandazi.mapper.PartyMemberMapper;
@@ -54,28 +56,22 @@ public class PartyMemberServiceImpl implements PartyMemberService {
     @Autowired
     private PartyMemberMapper partyMemberMapper;
 
+    @Autowired
+    private PermissionService permissionService;
+
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public PartyJoinResult joinParty(Long userId, Long partyId) {
         if (userId == null) {
-            throw new ApiException(401, "UNAUTHORIZED", "请先登录");
+            throw new BizException(HttpStatus.valueOf(401), "UNAUTHORIZED", "请先登录");
         }
 
         // ---------- 1. 认证与账户状态 ----------
         // 放在最前面是为了"便宜的先做"：一条主键查询就能挡掉大部分非法请求，
         // 不必先锁饭局行再拒绝，少一次行锁。
-        JoinUserState state = partyMemberMapper.selectJoinUserState(userId);
-        if (state == null) {
-            throw new ApiException(403, "PERMISSION_DENIED", "用户不存在，请重新登录");
-        }
-        if (!Integer.valueOf(VERIFY_APPROVED).equals(state.getVerifyStatus())) {
-            throw new ApiException(403, "PERMISSION_DENIED", "请先完成校园认证");
-        }
-        if (!Integer.valueOf(ACCOUNT_NORMAL).equals(state.getAccountStatus())) {
-            throw new ApiException(403, "PERMISSION_DENIED", "账户状态异常，暂时不能加入饭局");
-        }
+        permissionService.requireParticipationEligible(userId);
 
         // ---------- 2. 锁行 + 取一次服务端时钟 ----------
         // FOR UPDATE 之后，同一饭局的并发加入会被串行化，
@@ -83,20 +79,20 @@ public class PartyMemberServiceImpl implements PartyMemberService {
         // 否则一个请求里前后两秒可能跨过 meal_time 边界，出现"前一步还合法、后一步就过期"。
         Party party = partyMemberMapper.selectPartyForUpdate(partyId);
         if (party == null) {
-            throw new ApiException(404, "PARTY_NOT_FOUND", "饭局不存在");
+            throw new BizException(HttpStatus.valueOf(404), "PARTY_NOT_FOUND", "饭局不存在");
         }
         LocalDateTime serverNow = LocalDateTime.now(ZONE_SHANGHAI);
 
         // ---------- 3. 饭局状态 ----------
         if (Integer.valueOf(STATUS_CANCELLED).equals(party.getStatus())) {
-            throw new ApiException(409, "PARTY_CANCELLED", "饭局已取消");
+            throw new BizException(HttpStatus.valueOf(409), "PARTY_CANCELLED", "饭局已取消");
         }
         // 已结束有两种来源：定时任务已经把 status 改成 4，或者任务还没跑但时间已过。
         // 契约要求"不能等任务跑完才关按钮"，所以这里必须再用时钟判一次。
         if (Integer.valueOf(STATUS_FINISHED).equals(party.getStatus())
                 || party.getMealTime() == null
                 || !party.getMealTime().isAfter(serverNow)) {
-            throw new ApiException(409, "PARTY_FINISHED", "饭局已开始或结束");
+            throw new BizException(HttpStatus.valueOf(409), "PARTY_FINISHED", "饭局已开始或结束");
         }
 
         // ---------- 4. 是否已在局里 ----------
@@ -104,19 +100,19 @@ public class PartyMemberServiceImpl implements PartyMemberService {
         // 所以"是否已加入"必须看数组，不能看历史表——两者不一致时以数组为准。
         // 顺带的好处：这里省掉一次查询。加入是整个流程里最热的路径（抢名额都走它），
         // 少一次往返就是少一份锁等待。
-        List<Long> activeIds = parseMemberIds(party.getMemberIds());
+        List<Long> activeIds = MemberIds.requireValid(party);
         if (userId.equals(party.getOwnerId())) {
-            throw new ApiException(409, "ALREADY_JOINED", "你是该饭局的发起人，已在成员中");
+            throw new BizException(HttpStatus.valueOf(409), "ALREADY_JOINED", "你是该饭局的发起人，已在成员中");
         }
         if (activeIds.contains(userId)) {
-            throw new ApiException(409, "ALREADY_JOINED", "你已经加入该饭局");
+            throw new BizException(HttpStatus.valueOf(409), "ALREADY_JOINED", "你已经加入该饭局");
         }
 
         // ---------- 5. 名额 ----------
         int currentCount = party.getCurrentCount() == null ? 0 : party.getCurrentCount();
         int capacity = party.getMaxCount() == null ? 0 : party.getMaxCount();
         if (currentCount >= capacity) {
-            throw new ApiException(409, "PARTY_FULL", "饭局已满");
+            throw new BizException(HttpStatus.valueOf(409), "PARTY_FULL", "饭局已满");
         }
 
         // ---------- 6. 原子占位 ----------
@@ -127,7 +123,7 @@ public class PartyMemberServiceImpl implements PartyMemberService {
         if (occupied != 1) {
             // 走到这里说明状态在锁内被改了（例如同时被取消），统一按"满员/不可加入"返回
             log.warn("占位失败 partyId={} userId={} affected={}", partyId, userId, occupied);
-            throw new ApiException(409, "PARTY_FULL", "饭局已满");
+            throw new BizException(HttpStatus.valueOf(409), "PARTY_FULL", "饭局已满");
         }
 
         // ---------- 7. 写成员关系 ----------
@@ -164,24 +160,5 @@ public class PartyMemberServiceImpl implements PartyMemberService {
      * v2.1.1 定义它是"数值型 BIGINT 的 JSON 数组"，且有 CHECK 保证数组、1~6 个、元素唯一。
      * 解析失败说明数据被写坏，直接回滚——不要带着坏数组继续算人数。
      */
-    private List<Long> parseMemberIds(String raw) {
-        List<Long> ids = new ArrayList<>();
-        if (raw == null || raw.isBlank()) {
-            return ids;
-        }
-        try {
-            JsonNode node = objectMapper.readTree(raw);
-            if (node.isArray()) {
-                node.forEach(n -> {
-                    if (n.canConvertToLong()) {
-                        ids.add(n.asLong());
-                    }
-                });
-            }
-        } catch (JsonProcessingException e) {
-            log.error("party.member_ids 不是合法 JSON：{}", raw);
-            throw new ApiException(500, "SYSTEM_ERROR", "成员数组数据异常，已回滚");
-        }
-        return ids;
-    }
+
 }

@@ -1,0 +1,44 @@
+# 饭搭子 · 后端整合联调版
+
+从团队最新 GitHub 提交重新整合，未使用此前 Codex 的旧整合代码。接口以 contracts/apifox-9067214.openapi.json 为准；数据库采用 v2.1.1-fixed.sql + v2.1.2-patch.sql。旧 docs 和 SQL 草稿仅供溯源。
+
+## 启动
+
+需要 JDK 17+、Python 3.9+、已启动的 Docker Desktop。交付包已含 JAR，无需先安装 Maven 或 npm。双击“启动后端.cmd”，或在本目录运行：
+
+```powershell
+python scripts/local.py start --skip-build
+```
+
+后端地址 http://127.0.0.1:18080；MySQL 端口 13416，Redis 端口 17389，均只监听本机。首次启动自动创建独立数据库 fandazi_integration 并导入样例；后续保留本地记录，不连接或迁移你们原来的库。
+
+JWT 密钥首次生成在 .local/jwt.secret，不提交、不打进 ZIP。运行 JAR 复制到 .local，避免 Windows 下构建覆盖运行文件。
+
+停止本目录启动的 Java 服务：
+
+```powershell
+python scripts/local.py stop
+```
+
+停止不删数据库。替换版本前先停止。Docker 服务可另用 docker compose stop 停止。
+
+## 本地账号
+
+1 为发起同学，2 为参加同学（前端默认），3 为另一位参加同学；均已认证且资料完整。4 是未认证账号。仅 local/test profile 提供 GET /api/dev/token?userId=2，本地前端明确配置 localDevUserId 后使用；正式登录走 wx.login 与 /api/auth/wechat/login。
+
+## 验证
+
+```powershell
+.\mvnw.cmd -B package
+python scripts/local.py test --skip-build
+```
+
+Windows UTF-8 已由 .mvn/jvm.config 与 local.py 统一设置。Maven 运行 21 项 Java/H2 检查。test 命令在 18081 上启动独立实例，执行 13 组真实 HTTP + MySQL/Redis 回归并退出，只重置 fandazi_integration_test，不重置主联调库。结果保存在 .test-output/http-results.json。
+
+已覆盖当前范围的 17 个接口操作；临时群聊在当前契约描述中排除。检查包括响应结构、类型、错误码、分页、空结果、不同排序、最后一席并发、退出整体回滚、迟退去重、邮箱认证与首次登录并发、转盘限额。响应 schema 检查不是完整 OpenAPI 验证器。H2 JSON_CONTAINS 使用 test-only alias，生产 MySQL 使用原生函数，关键流程另经真实 MySQL 验证。
+
+列表筛选、排序、COUNT 和 LIMIT/OFFSET 已在数据库完成；本次未做容量或吞吐压测。
+
+## 真实外部服务
+
+本地无 WX_SECRET 时使用替代微信身份；SMTP 未配置时验证码仅写本地日志。真实微信 code2session 与实际邮件投递尚未验证。通过环境变量或 Git 忽略的 application-local.yml 配置 WX_SECRET、MAIL_HOST、MAIL_PORT、MAIL_USERNAME、MAIL_PASSWORD、MAIL_FROM。真实部署另配数据库账号、JWT_SECRET，并使用不启用 local/test 的环境。真机需可访问的服务地址和合法 HTTPS 域名。

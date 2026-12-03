@@ -115,7 +115,7 @@ public interface PartyMemberMapper {
      * v2.1.1：user_party_record 只存"参加过哪些饭局"的历史，退出不删行、只写 left_at。
      * 带 left_at IS NULL 条件是为了幂等：已退过的人再退影响 0 行。
      * 注意：影响 0 行 **不再** 等于"不是成员"——是否当前成员以 party.member_ids 为准，
-     * 这里只负责历史，0 行只打告警，不阻塞退出。
+     * 这里只负责历史，0 行由服务层作为一致性错误回滚。
      */
     @Update("UPDATE user_party_record SET left_at = #{leftAt} "
             + "WHERE user_id = #{userId} AND party_id = #{partyId} AND left_at IS NULL")

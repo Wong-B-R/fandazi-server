@@ -1,6 +1,7 @@
 package com.szu.fandazi.controller;
 
-import com.szu.fandazi.common.ApiException;
+import com.szu.fandazi.common.BizException;
+import org.springframework.http.HttpStatus;
 import com.szu.fandazi.common.Result;
 import com.szu.fandazi.common.UserContext;
 import com.szu.fandazi.service.PartyExitService;
@@ -43,7 +44,7 @@ public class PartyExitController {
     public Result<PartyExitResult> exitParty(@PathVariable("partyId") String partyId) {
         Long userId = UserContext.get();
         if (userId == null) {
-            throw new ApiException(401, "UNAUTHORIZED", "请先登录");
+            throw new BizException(HttpStatus.valueOf(401), "UNAUTHORIZED", "请先登录");
         }
         return Result.ok("退出成功", partyExitService.exitParty(userId, parsePartyId(partyId)));
     }
@@ -55,12 +56,12 @@ public class PartyExitController {
      */
     private Long parsePartyId(String raw) {
         if (raw == null || !BIGINT_ID.matcher(raw.trim()).matches()) {
-            throw new ApiException(404, "PARTY_NOT_FOUND", "饭局ID格式非法或不存在");
+            throw new BizException(HttpStatus.valueOf(404), "PARTY_NOT_FOUND", "饭局ID格式非法或不存在");
         }
         try {
             return Long.valueOf(raw.trim());
         } catch (NumberFormatException overflow) {
-            throw new ApiException(404, "PARTY_NOT_FOUND", "饭局ID格式非法或不存在");
+            throw new BizException(HttpStatus.valueOf(404), "PARTY_NOT_FOUND", "饭局ID格式非法或不存在");
         }
     }
 }

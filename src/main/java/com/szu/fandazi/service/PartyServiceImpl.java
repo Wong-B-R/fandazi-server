@@ -67,7 +67,7 @@ public class PartyServiceImpl implements PartyService {
 	@Transactional(rollbackFor = Exception.class)
 	public PartyCreateOutcome createParty(Long userId, CreatePartyRequest request) {
 		// 1. 账户与认证：账户封禁/受限、未认证 → 403 PERMISSION_DENIED
-		User owner = permissionService.requireEligible(userId);
+		User owner = permissionService.requireParticipationEligible(userId);
 
 		// 2. 资料完整：昵称/学院/年级任一为空 → 403 PROFILE_INCOMPLETE
 		if (isBlank(owner.getNickname()) || isBlank(owner.getCollege()) || isBlank(owner.getGrade())) {
@@ -290,29 +290,12 @@ public class PartyServiceImpl implements PartyService {
 	// ==================== 内部工具 ====================
 
 	/**
-	 * 解析 mealTime：优先带偏移的 ISO 8601（换算到东八区），再兼容不带偏移的本地时间。
+	 * 解析 mealTime：带偏移的 ISO 8601，换算到东八区；不接受缺少偏移的本地时间。
 	 */
-	private LocalDateTime parseMealTime(String text) {
-		String value = text.trim();
-		try {
-			return OffsetDateTime.parse(value).atZoneSameInstant(ZONE_SHANGHAI).toLocalDateTime();
-		} catch (DateTimeParseException ignored) {
-			// 继续尝试无偏移格式
-		}
-		try {
-			return LocalDateTime.parse(value);
-		} catch (DateTimeParseException ignored) {
-			// 继续尝试空格分隔格式
-		}
-		for (String pattern : new String[]{"yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm"}) {
-			try {
-				return LocalDateTime.parse(value, DateTimeFormatter.ofPattern(pattern));
-			} catch (DateTimeParseException ignored) {
-				// 换下一种
-			}
-		}
-		return null;
-	}
+    private LocalDateTime parseMealTime(String text) {
+        try { return OffsetDateTime.parse(text).atZoneSameInstant(ZONE_SHANGHAI).toLocalDateTime(); }
+        catch(DateTimeParseException invalid) { return null; }
+    }
 
 	/** 付款方式枚举转 party.pay_type */
 	private Integer toPayType(String paymentMethod) {
@@ -379,7 +362,7 @@ public class PartyServiceImpl implements PartyService {
 	}
 
 	private boolean isMealTimePassed(Party party) {
-		return party.getMealTime() != null && LocalDateTime.now(ZONE_SHANGHAI).isAfter(party.getMealTime());
+		return party.getMealTime() != null && !LocalDateTime.now(ZONE_SHANGHAI).isBefore(party.getMealTime());
 	}
 
 	private boolean isBlank(String text) {

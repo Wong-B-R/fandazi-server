@@ -5,7 +5,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.szu.fandazi.common.ApiException;
+import com.szu.fandazi.common.BizException;
+import com.szu.fandazi.common.MemberIds;
+import org.springframework.http.HttpStatus;
 import com.szu.fandazi.dto.JoinUserState;
 import com.szu.fandazi.entity.Party;
 import com.szu.fandazi.entity.UserProfile;
@@ -115,69 +117,62 @@ public class PartyExitServiceImpl implements PartyExitService {
     @Autowired
     private PartyMemberMapper partyMemberMapper;
 
+    @Autowired
+    private PermissionService permissionService;
+
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public PartyExitResult exitParty(Long userId, Long partyId) {
         if (userId == null) {
-            throw new ApiException(401, "UNAUTHORIZED", "请先登录");
+            throw new BizException(HttpStatus.valueOf(401), "UNAUTHORIZED", "请先登录");
         }
 
         // ---------- 1. 认证与账户（锁外，最便宜的先做） ----------
-        JoinUserState state = partyMemberMapper.selectJoinUserState(userId);
-        if (state == null) {
-            throw new ApiException(403, "PERMISSION_DENIED", "用户不存在，请重新登录");
-        }
-        if (!Integer.valueOf(VERIFY_APPROVED).equals(state.getVerifyStatus())) {
-            throw new ApiException(403, "PERMISSION_DENIED", "请先完成校园认证");
-        }
-        if (!Integer.valueOf(ACCOUNT_NORMAL).equals(state.getAccountStatus())) {
-            throw new ApiException(403, "PERMISSION_DENIED", "账户状态异常，暂时不能退出饭局");
-        }
+        permissionService.requireEligible(userId);
 
         // ---------- 2. 锁行 + 唯一一次时钟 ----------
         // FOR UPDATE 之后，同一饭局的并发退出/加入/取消会被串行化。
         // 后面所有时间判断共用这一个 serverNow，避免"前一步还合法、后一步已过期"。
         Party party = partyMemberMapper.selectPartyForUpdate(partyId);
         if (party == null) {
-            throw new ApiException(404, "PARTY_NOT_FOUND", "饭局不存在");
+            throw new BizException(HttpStatus.valueOf(404), "PARTY_NOT_FOUND", "饭局不存在");
         }
         LocalDateTime serverNow = LocalDateTime.now(ZONE_SHANGHAI);
 
         // ---------- 3. 状态 ----------
         if (Integer.valueOf(STATUS_CANCELLED).equals(party.getStatus())) {
-            throw new ApiException(409, "PARTY_CANCELLED", "饭局已取消");
+            throw new BizException(HttpStatus.valueOf(409), "PARTY_CANCELLED", "饭局已取消");
         }
         // 已结束有两个来源：定时任务已把 status 改成 4，或任务没跑但时间已过。
         // 契约要求不能等任务跑完才关按钮，所以这里必须再用时钟判一次。
         if (Integer.valueOf(STATUS_FINISHED).equals(party.getStatus())
                 || party.getMealTime() == null
                 || !party.getMealTime().isAfter(serverNow)) {
-            throw new ApiException(409, "PARTY_FINISHED", "饭局已开始或结束");
+            throw new BizException(HttpStatus.valueOf(409), "PARTY_FINISHED", "饭局已开始或结束");
         }
 
         // ---------- 4. 发起人不能退出 ----------
         if (userId.equals(party.getOwnerId())) {
-            throw new ApiException(403, "OWNER_CANNOT_QUIT", "发起人请使用取消饭局");
+            throw new BizException(HttpStatus.valueOf(403), "OWNER_CANNOT_QUIT", "发起人请使用取消饭局");
         }
 
         // ---------- 5. 必须是当前成员 ----------
         // v2.1.1 第 1 节：当前成员以 party.member_ids 为准（含发起人，最多 6 人）；
         // user_party_record 只保存"参加过哪些饭局"的历史，不再是当前成员表。
         // 以数组判断还有个附带好处：重复退出天然返回 403，不需要靠影响行数猜。
-        List<Long> activeIds = new ArrayList<>(parseMemberIds(party.getMemberIds()));
+        List<Long> activeIds = new ArrayList<>(MemberIds.requireValid(party));
         if (!activeIds.contains(userId)) {
-            throw new ApiException(403, "NOT_PARTY_MEMBER", "你已不在该饭局中");
+            throw new BizException(HttpStatus.valueOf(403), "NOT_PARTY_MEMBER", "你已不在该饭局中");
         }
 
         // ---------- 6. 参加历史写 left_at（保留历史，不删行） ----------
-        // 影响 0 行说明历史行缺失、或已经被标成退出过。历史不该悄悄丢，记一笔告警；
-        // 但不阻塞退出——当前成员以 member_ids 为准，数组里有他就是合法退出。
+        // 影响 0 行说明历史行缺失或已被标为退出，不得提交部分结果。
+        // 历史更新失败则整体回滚，避免丢失 left_at。
         int closed = partyMemberMapper.closeMemberRecord(userId, partyId, serverNow);
         if (closed != 1) {
-            log.warn("饭局 {} 用户 {} 退出时历史行未更新（可能缺失或已标记退出），需人工核对",
-                    partyId, userId);
+            throw new BizException(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "参加历史不一致，退出已回滚");
         }
 
         // ---------- 7. 从数组移除本人，人数取数组长度 ----------
@@ -193,7 +188,8 @@ public class PartyExitServiceImpl implements PartyExitService {
         if (Integer.valueOf(STATUS_FULL).equals(party.getStatus()) && newCount < capacity) {
             newStatus = STATUS_RECRUITING;
         }
-        partyMemberMapper.rewriteCounters(partyId, newCount, toJsonArray(activeIds), newStatus);
+        if (partyMemberMapper.rewriteCounters(partyId, newCount, toJsonArray(activeIds), newStatus) != 1)
+            throw new BizException(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "更新成员失败，退出已回滚");
 
         // ---------- 8. 迟退判定与记账 ----------
         boolean lateExitRecorded = false;
@@ -257,12 +253,7 @@ public class PartyExitServiceImpl implements PartyExitService {
         // 先锁行；没有（历史用户或注册时没建）再补一条，补完重锁。
         UserProfile profile = partyMemberMapper.lockProfile(userId);
         if (profile == null) {
-            partyMemberMapper.ensureProfile(userId);
-            profile = partyMemberMapper.lockProfile(userId);
-            if (profile == null) {
-                // v2.1.1：画像缺失要整体回滚，不能只退出成功却丢掉违规记录
-                throw new ApiException(500, "SYSTEM_ERROR", "用户画像缺失，已回滚");
-            }
+            throw new BizException(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "用户画像缺失，退出已回滚");
         }
 
         ArrayNode records = readViolationArray(profile.getViolationRecords(), userId);
@@ -290,10 +281,11 @@ public class PartyExitServiceImpl implements PartyExitService {
         }
 
         try {
-            partyMemberMapper.updateViolationRecords(userId, objectMapper.writeValueAsString(records));
+            if (partyMemberMapper.updateViolationRecords(userId, objectMapper.writeValueAsString(records)) != 1)
+                throw new BizException(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "违规记录写入失败，退出已回滚");
         } catch (JsonProcessingException e) {
             // 写入失败 → 整体回滚，与 v2.1.1 "失败一起回滚"一致
-            throw new ApiException(500, "SYSTEM_ERROR", "违规记录写入失败，已回滚");
+            throw new BizException(HttpStatus.valueOf(500), "INTERNAL_ERROR", "违规记录写入失败，已回滚");
         }
         return true;
     }
@@ -312,42 +304,23 @@ public class PartyExitServiceImpl implements PartyExitService {
                 return arrayNode;
             }
             log.error("用户 {} 的 violation_records 不是数组，回滚以免覆盖", userId);
-            throw new ApiException(500, "SYSTEM_ERROR", "违规记录数据异常，已回滚");
+            throw new BizException(HttpStatus.valueOf(500), "INTERNAL_ERROR", "违规记录数据异常，已回滚");
         } catch (JsonProcessingException e) {
             log.error("用户 {} 的 violation_records 不是合法 JSON，回滚以免覆盖", userId, e);
-            throw new ApiException(500, "SYSTEM_ERROR", "违规记录数据异常，已回滚");
+            throw new BizException(HttpStatus.valueOf(500), "INTERNAL_ERROR", "违规记录数据异常，已回滚");
         }
     }
 
     // ===================== 工具 =====================
 
     /** 解析 party.member_ids（v2.1.1：数值型 BIGINT 的 JSON 数组），忽略非法元素 */
-    private List<Long> parseMemberIds(String raw) {
-        List<Long> ids = new ArrayList<>();
-        if (raw == null || raw.isBlank()) {
-            return ids;
-        }
-        try {
-            JsonNode node = objectMapper.readTree(raw);
-            if (node.isArray()) {
-                node.forEach(n -> {
-                    if (n.canConvertToLong()) {
-                        ids.add(n.asLong());
-                    }
-                });
-            }
-        } catch (JsonProcessingException e) {
-            log.error("party.member_ids 不是合法 JSON：{}", raw);
-            throw new ApiException(500, "SYSTEM_ERROR", "成员数组数据异常，已回滚");
-        }
-        return ids;
-    }
+
 
     private String toJsonArray(List<Long> ids) {
         try {
             return objectMapper.writeValueAsString(ids);
         } catch (JsonProcessingException e) {
-            throw new ApiException(500, "SYSTEM_ERROR", "成员数组序列化失败");
+            throw new BizException(HttpStatus.valueOf(500), "INTERNAL_ERROR", "成员数组序列化失败");
         }
     }
 

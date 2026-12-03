@@ -14,52 +14,32 @@ public class PermissionService {
 
 	private final UserMapper userMapper;
 
-	public User requireEligible(Long userId) {
-		User user = userMapper.selectById(userId);
-		if (user == null) {
-			throw BizException.unauthorized("用户不存在");
-		}
-		String reason = blockedReason(user);
-		if (reason != null) {
-			if ("PROFILE_INCOMPLETE".equals(reason)) {
-				throw new BizException(HttpStatus.FORBIDDEN, ErrorCode.PROFILE_INCOMPLETE, message(reason));
-			}
-			throw BizException.forbidden(message(reason));
-		}
-		return user;
-	}
+	/** Campus/account eligibility is also used for cancellation and exit. */
+    public User requireEligible(Long userId) {
+        User user = userMapper.selectById(userId);
+        if (user == null) throw BizException.unauthorized("用户不存在");
+        String reason = blockedReason(user);
+        if (reason != null) throw BizException.forbidden(message(reason));
+        return user;
+    }
 
-	public boolean isEligible(User user) {
-		return blockedReason(user) == null;
-	}
+    public User requireParticipationEligible(Long userId) {
+        User user = requireEligible(userId);
+        if (!profileCompleted(user))
+            throw new BizException(HttpStatus.FORBIDDEN, ErrorCode.PROFILE_INCOMPLETE, "请先完善昵称、学院、年级");
+        return user;
+    }
 
-	/**
-	 * 账户问题优先于认证问题。
-	 */
-	public String blockedReason(User user) {
-		if (user.getStatus() != null) {
-			if (user.getStatus() == 0) {
-				return "ACCOUNT_BANNED";
-			}
-			if (user.getStatus() == 2) {
-				return "ACCOUNT_RESTRICTED";
-			}
-		}
-		Integer verify = user.getVerifyStatus();
-		if (verify == null || verify == 0) {
-			return "NOT_VERIFIED";
-		}
-		if (verify == 1) {
-			return "PENDING_REVIEW";
-		}
-		if (verify == 3) {
-			return "REJECTED";
-		}
-		if (!profileCompleted(user)) {
-			return "PROFILE_INCOMPLETE";
-		}
-		return null;
-	}
+    public boolean isEligible(User user) { return blockedReason(user) == null; }
+
+    public String blockedReason(User user) {
+        if (!Integer.valueOf(1).equals(user.getStatus()))
+            return Integer.valueOf(0).equals(user.getStatus()) ? "ACCOUNT_BANNED" : "ACCOUNT_RESTRICTED";
+        if (!Integer.valueOf(2).equals(user.getVerifyStatus()))
+            return Integer.valueOf(1).equals(user.getVerifyStatus()) ? "PENDING_REVIEW"
+                    : Integer.valueOf(3).equals(user.getVerifyStatus()) ? "REJECTED" : "NOT_VERIFIED";
+        return null;
+    }
 
 	public boolean profileCompleted(User user) {
 		return hasText(user.getNickname()) && hasText(user.getCollege()) && hasText(user.getGrade());
