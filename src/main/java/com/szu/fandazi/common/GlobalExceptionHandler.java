@@ -27,8 +27,8 @@ public class GlobalExceptionHandler {
 	private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
 	@ExceptionHandler(BizException.class)
-	public ResponseEntity<Result<Void>> handleBiz(BizException e) {
-		return ResponseEntity.status(e.getStatus()).body(Result.fail(e.getCode(), e.getMessage()));
+	public ResponseEntity<Result<Object>> handleBiz(BizException e) {
+		return ResponseEntity.status(e.getStatus()).body(Result.fail(e.getCode(), e.getMessage(), e.getData()));
 	}
 
 	@ExceptionHandler(MethodArgumentNotValidException.class)

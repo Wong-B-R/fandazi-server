@@ -15,7 +15,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/dev")
 @RequiredArgsConstructor
-@Profile("local")
+@Profile({"local", "test"})
 public class DevController {
 
 	private final JwtUtil jwtUtil;
