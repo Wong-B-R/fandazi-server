@@ -1,18 +1,26 @@
 package com.szu.fandazi.dto;
 
-import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 public record UpdateProfileRequest(
-		@NotBlank(message = "昵称不能为空")
-		@Size(max = 32, message = "昵称最长 32 字")
+		@Size(max = 32, message = "昵称长度不能超过 32")
 		String nickname,
 
-		@NotBlank(message = "学院不能为空")
-		@Size(max = 64, message = "学院最长 64 字")
+		@Size(max = 64, message = "学院长度不能超过 64")
 		String college,
 
-		@NotBlank(message = "年级不能为空")
-		@Size(max = 16, message = "年级最长 16 字")
-		String grade) {
+		@Pattern(regexp = "^\\s*$|^\\d{4}$", message = "年级必须为 4 位数字")
+		String grade
+) {
+
+	@AssertTrue(message = "至少提交一个资料字段")
+	public boolean isAnyFieldPresent() {
+		return hasText(nickname) || hasText(college) || hasText(grade);
+	}
+
+	private boolean hasText(String value) {
+		return value != null && !value.isBlank();
+	}
 }

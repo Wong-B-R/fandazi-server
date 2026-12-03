@@ -11,7 +11,6 @@ public record IdentityResponse(
 		String college,
 		String grade,
 		List<String> tasteTags,
-		boolean canCreateParty,
-		boolean canJoinParty,
-		String blockedReason) {
+		boolean profileCompleted
+) {
 }

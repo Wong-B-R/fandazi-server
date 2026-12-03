@@ -3,12 +3,15 @@ package com.szu.fandazi.dto;
 import java.util.List;
 
 public record MeResponse(
-		String id,
+		String userId,
 		String nickname,
-		String avatar,
+		String avatarUrl,
 		String college,
 		String grade,
-		boolean verified,
-		int creditScore,
-		List<String> tastes) {
+		String campusEmail,
+		String verifyStatus,
+		String accountStatus,
+		boolean profileCompleted,
+		List<String> tasteTags
+) {
 }

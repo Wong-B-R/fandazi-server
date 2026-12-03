@@ -17,6 +17,8 @@ public class JwtUtil {
 
 	private static final long EXPIRE_MS = 7L * 24 * 60 * 60 * 1000;
 
+	public static final long EXPIRE_SECONDS = EXPIRE_MS / 1000;
+
 	private final SecretKey key;
 
 	public JwtUtil(@Value("${jwt.secret}") String secret) {

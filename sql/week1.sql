@@ -1,6 +1,6 @@
 -- 第 1 周脚本已废弃：v2.1 起不再使用 user_taste、email_code 及 user.credit_score 旧结构。
 -- v2.1 建库顺序：
---   1. 新建并选中空库（例如 fandazi_v211）
+--   1. 新建并选中空库（本地 v2.1 库为 fandazi_v211）
 --   2. 执行 sql/v2.1.1-fixed.sql
 --   3. 执行 sql/v2.1.2-patch.sql
 --   4. 执行本文件，仅导入食堂/窗口/菜品种子数据

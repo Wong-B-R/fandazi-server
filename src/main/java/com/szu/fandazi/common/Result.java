@@ -14,6 +14,10 @@ public class Result<T> {
 		return build(ErrorCode.OK, "ok", data);
 	}
 
+	public static <T> Result<T> ok(String message, T data) {
+		return build(ErrorCode.OK, message, data);
+	}
+
 	public static Result<Void> ok() {
 		return ok(null);
 	}

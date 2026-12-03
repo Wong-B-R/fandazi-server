@@ -1,9 +1,11 @@
 package com.szu.fandazi.service;
 
 import com.szu.fandazi.common.BizException;
+import com.szu.fandazi.common.ErrorCode;
 import com.szu.fandazi.entity.User;
 import com.szu.fandazi.mapper.UserMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -19,6 +21,9 @@ public class PermissionService {
 		}
 		String reason = blockedReason(user);
 		if (reason != null) {
+			if ("PROFILE_INCOMPLETE".equals(reason)) {
+				throw new BizException(HttpStatus.FORBIDDEN, ErrorCode.PROFILE_INCOMPLETE, message(reason));
+			}
 			throw BizException.forbidden(message(reason));
 		}
 		return user;
@@ -50,7 +55,18 @@ public class PermissionService {
 		if (verify == 3) {
 			return "REJECTED";
 		}
+		if (!profileCompleted(user)) {
+			return "PROFILE_INCOMPLETE";
+		}
 		return null;
+	}
+
+	public boolean profileCompleted(User user) {
+		return hasText(user.getNickname()) && hasText(user.getCollege()) && hasText(user.getGrade());
+	}
+
+	private boolean hasText(String value) {
+		return value != null && !value.isBlank();
 	}
 
 	public String message(String reason) {
@@ -60,6 +76,7 @@ public class PermissionService {
 			case "NOT_VERIFIED" -> "请先完成校园认证";
 			case "PENDING_REVIEW" -> "校园认证审核中";
 			case "REJECTED" -> "校园认证未通过";
+			case "PROFILE_INCOMPLETE" -> "请先完善个人资料";
 			default -> "当前账户不可进行该操作";
 		};
 	}

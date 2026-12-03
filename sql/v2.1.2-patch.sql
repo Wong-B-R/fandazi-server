@@ -5,7 +5,9 @@
 -- 只加一个唯一键加一次数据回填，不动表结构主体。在 v2.1.1 建表稿之后执行。
 -- 有真实库先备份；campus_email 有重复的先人工合并，再建唯一键。
 
-USE fandazi;
+-- 本地 v2.1 库名是 fandazi_v211；官方稿写的是 fandazi。
+-- 如果使用其他库名，请改这一行或先手动选中目标库。
+USE fandazi_v211;
 
 -- 一、campus_email 全局唯一
 -- 未认证用户的 campus_email 是空串，多个空串会撞唯一键，先改成 NULL

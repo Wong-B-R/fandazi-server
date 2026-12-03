@@ -1,6 +1,6 @@
 package com.szu.fandazi.common;
 
-import java.util.Map;
+import java.util.List;
 
-public record ValidationErrorData(Map<String, String> errors) {
+public record ValidationErrorData(List<ApiFieldError> errors) {
 }
