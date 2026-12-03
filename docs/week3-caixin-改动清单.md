@@ -48,7 +48,7 @@
 | `dto/MyCreatedPartyVO.java`（+canCancel）、`MyJoinedPartyVO.java`（+leftAt） | 我的饭局两个列表项 |
 | `dto/FieldErrorItem.java`、`QueryErrorData.java` | 400 校验错误 `data.errors[]` |
 | `query/QueryValidator.java`、`ValidatedQuery.java` | 分页/筛选参数校验与归一化 |
-| `query/QueryValidationException.java`、`QueryExceptionHandler.java` | 校验错误适配（公共基座补好后可删） |
+| `query/QueryValidationException.java`、`QueryExceptionHandler.java` | 校验错误适配（自包含，不依赖队友改动） |
 | `query/PartyMemberIds.java`、`TimeWindow.java` | member_ids 严格解析、时间窗口 |
 
 ### 修改
@@ -91,9 +91,12 @@
 
 ---
 
-## 五、还需要队友配合的点
+## 五、与队友的关系（无需队友改动任何代码）
 
-1. **郭锦旋**：公共 `Result` 目前只有 `ok(T)`，没有 `ok(String,T)`；`GlobalExceptionHandler` 的校验错误 `data.errors` 是 Map 不是数组。我的代码用 `Result.ok(data)` 规避，并用自己的 `QueryExceptionHandler` 过渡产出 `errors[]`。郭补齐公共实现后，删掉 `QueryExceptionHandler`、`FieldErrorItem`、`QueryErrorData` 即可。
-2. **周星宇**：`origin/pr/3` 还是基于旧基线的版本，里面包含删除公共文件、旧 `party_member` 等冲突内容，本轮没有合并。他的加入接口合并进主分支后，`/joined` 的真实数据链路才能跑通联测。
-3. **张润琪**：`ba53a4c` 已删掉他自己的退出入口，不再有 Ambiguous mapping；创建接口写的 `member_ids=[发起人]` 与我的成员口径一致。
-4. **建库**：验收用 `v2.1.1-fixed.sql` + `v2.1.2-patch.sql`；本地 MariaDB 用 `v2.1.1-mariadb-compat.sql`。我的查询不依赖 MySQL 专有 CHECK。
+我的分支基于张润琪 `feature/zhangrunqi-party-api@ba53a4c`（该提交已含郭锦旋公共基座），相对它只有 **1 个提交 / 28 个文件**，且没有修改任何公共类、数据库脚本或队友的文件。
+
+1. **代码零依赖**：当前 `Result` 已有 `ok(T)` 和 `fail(code, message, data)`，我直接用；`QueryExceptionHandler` 是我自己包里的类，负责产出契约要求的 `errors[]`，**不需要郭锦旋补任何东西**。
+2. **可选清理（非必须）**：将来公共校验格式若统一成 `errors[]`，可以顺手删掉我的 `QueryExceptionHandler` / `FieldErrorItem` / `QueryErrorData`，不删也完全能跑。
+3. **周星宇只涉及联测**：他的加入接口（`origin/pr/3`）合并后可以做真实联测，但这是**测试安排**，不是我的代码依赖；我的 `/joined` 现在就能用现有字段跑通。
+4. **张润琪已对齐**：`ba53a4c` 的创建接口写 `member_ids=[发起人]`，与我的成员口径一致；取消写 `status=3` + `cancelled_at`，我的列表/详情/我的三处都能正确显示 `CANCELLED`。
+5. **建库**：验收用 `v2.1.1-fixed.sql` + `v2.1.2-patch.sql`；本地 MariaDB 用 `v2.1.1-mariadb-compat.sql`。我的查询不依赖 MySQL 专有 CHECK。
