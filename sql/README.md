@@ -2,7 +2,7 @@
 
 验收基线：MySQL 8.0.17+。
 
-1. 新建空库 `fandazi_v211` 并选中。官方 `v2.1.2-patch.sql` 里写的是 `USE fandazi;`，本地副本已改为 `USE fandazi_v211;`；如果使用其他库名，同步修改该行。
+1. 新建空库并选中（本地示例 `fandazi_v211`，官方稿默认 `fandazi`）。`v2.1.1-fixed.sql` 和 `v2.1.2-patch.sql` 都不硬编码库名，执行前先 `USE 你的库名;`。
 2. 执行 `v2.1.1-fixed.sql`：空白库完整建表稿，不创建 `party_member`、`behavior_event`、`user_taste`、`email_code`。
 3. 执行 `v2.1.2-patch.sql`：`campus_email` 改为可空并加全局唯一键；回填历史饭局当前成员到 `user_party_record`。该脚本的 `ADD UNIQUE` 不是幂等的，只能对未加过唯一键的库执行一次。
 4. 执行 `week1.sql`：仅导入食堂、窗口、菜品种子数据，只执行一次。

@@ -4,6 +4,7 @@ import com.szu.fandazi.common.BizException;
 import com.szu.fandazi.common.Result;
 import com.szu.fandazi.util.JwtUtil;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -14,6 +15,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/dev")
 @RequiredArgsConstructor
+@Profile("local")
 public class DevController {
 
 	private final JwtUtil jwtUtil;
