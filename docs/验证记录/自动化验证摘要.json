@@ -1,6 +1,6 @@
 {
-  "passed": 13,
-  "requestCount": 121,
+  "passed": 14,
+  "requestCount": 131,
   "coveredOperations": [
     "DELETE /api/parties/{partyId}/members/me",
     "GET /api/canteens",
@@ -20,6 +20,18 @@
     "POST /api/spin",
     "PUT /api/me/taste-tags"
   ],
+  "schemaValidation": "Required fields, JSON types, enums, patterns, bounds, allOf and response alternatives; not a complete OpenAPI validator. Known OpenAPI nullable semantics supported.",
+  "schedulerEvidence": {
+    "observedSeconds": 22.34,
+    "partyStatuses": {
+      "9003": "4",
+      "9004": "4",
+      "9005": "3",
+      "9006": "1",
+      "9007": "4"
+    },
+    "membershipAndHistoryUnchanged": true
+  },
   "results": [
     {
       "name": "Authentication and trace envelope",
@@ -72,7 +84,18 @@
     {
       "name": "Unverified spin, signature/exclusion rules and concurrent daily limit",
       "passed": true
+    },
+    {
+      "name": "Per-minute status persistence preserves cancelled/future parties and member history",
+      "passed": true
     }
   ],
-  "schemaValidation": "Required fields, JSON types, enums, patterns, bounds, allOf and response alternatives; not a complete OpenAPI validator. Known OpenAPI nullable semantics supported."
+  "javaTests": {
+    "run": 25,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "verifiedAt": "2026-12-03T18:39:00+08:00",
+  "schedulerLog": "Finished 4 expired parties, cutoff=2026-12-03T18:39; actual scheduled invocation at 18:39:00.020+08:00"
 }

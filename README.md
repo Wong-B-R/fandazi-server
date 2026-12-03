@@ -22,6 +22,12 @@ python scripts/local.py stop
 
 停止不删数据库。替换版本前先停止。Docker 服务可另用 docker compose stop 停止。
 
+## 到时状态同步
+
+默认每分钟整点按 Asia/Shanghai 时间，把 `status IN (1,2)` 且 `meal_time <= 当前时间` 的饭局更新为 `4`（已结束）。只更新状态及数据库自动维护的更新时间，保留成员、人数、取消时间和参加历史；已取消、已结束、未来饭局不受影响。接口仍保留按时间判断结束的逻辑。
+
+每批最多 500 条、单轮最多 20 批，各批独立提交；服务恢复后会继续处理积压，超过单轮上限的留待后续分钟。无需新增表或修改 Apifox。需要关闭自动任务时可设置 `fandazi.party.finish.enabled=false`；测试 profile 关闭自动调度，由 mapper 测试和真实 MySQL 自动调度回归分别验证。
+
 ## 本地账号
 
 1 为发起同学，2 为参加同学（前端默认），3 为另一位参加同学；均已认证且资料完整。4 是未认证账号。仅 local/test profile 提供 GET /api/dev/token?userId=2，本地前端明确配置 localDevUserId 后使用；正式登录走 wx.login 与 /api/auth/wechat/login。
@@ -33,7 +39,7 @@ python scripts/local.py stop
 python scripts/local.py test --skip-build
 ```
 
-Windows UTF-8 已由 .mvn/jvm.config 与 local.py 统一设置。Maven 运行 21 项 Java/H2 检查。test 命令在 18081 上启动独立实例，执行 13 组真实 HTTP + MySQL/Redis 回归并退出，只重置 fandazi_integration_test，不重置主联调库。结果保存在 .test-output/http-results.json。
+Windows UTF-8 已由 .mvn/jvm.config 与 local.py 统一设置。Maven 运行 25 项 Java/H2 检查。test 命令在 18081 上启动独立实例，执行 14 组真实 HTTP + MySQL/Redis 回归并退出，只重置 fandazi_integration_test，不重置主联调库。最后一组会等待实际分钟定时器触发，最多等待 75 秒。结果保存在 .test-output/http-results.json。
 
 已覆盖当前范围的 17 个接口操作；临时群聊在当前契约描述中排除。检查包括响应结构、类型、错误码、分页、空结果、不同排序、最后一席并发、退出整体回滚、迟退去重、邮箱认证与首次登录并发、转盘限额。响应 schema 检查不是完整 OpenAPI 验证器。H2 JSON_CONTAINS 使用 test-only alias，生产 MySQL 使用原生函数，关键流程另经真实 MySQL 验证。
 

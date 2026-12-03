@@ -17,6 +17,12 @@ spring:
 jwt:
   secret: week3-query-test-secret-key-for-h2-only
 
+# Keep fixture-based tests deterministic; the real HTTP suite verifies automatic scheduling.
+fandazi:
+  party:
+    finish:
+      enabled: false
+
 mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true

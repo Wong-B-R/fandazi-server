@@ -9,7 +9,7 @@ opt=args.parse_args()
 if opt.database!='fandazi_integration_test': raise SystemExit('Only the disposable integration test database is allowed.')
 ROOT=local.ROOT
 contract=json.loads((ROOT/'contracts/apifox-9067214.openapi.json').read_text('utf-8-sig'))
-results=[]; exchanges=[]; tokens={}
+results=[]; exchanges=[]; tokens={}; scheduler_evidence={}
 ZONE=dt.timezone(dt.timedelta(hours=8))
 
 def sql(text): return local.sql(text,opt.database)
@@ -50,7 +50,10 @@ def validate(value,schema,path='$'):
         assert len(value)>=schema.get('minLength',0)
         assert len(value)<=schema.get('maxLength',len(value))
         if schema.get('pattern'): assert re.search(schema['pattern'],value),path+' pattern mismatch'
-        if schema.get('format')=='date-time':dt.datetime.fromisoformat(value.replace('Z','+00:00'))
+        if schema.get('format')=='date-time':
+            # Python 3.9 accepts only 3/6 fraction digits; Java may emit any valid precision.
+            timestamp=re.sub(r'\.(\d+)(?=[+-]\d{2}:\d{2}$)',lambda m:'.'+(m[1]+'000000')[:6],value.replace('Z','+00:00'))
+            dt.datetime.fromisoformat(timestamp)
     elif kind=='integer':assert isinstance(value,int) and not isinstance(value,bool),path+' must be an integer'
     elif kind=='boolean':assert isinstance(value,bool),path+' must be boolean'
     if 'enum' in schema:assert value in schema['enum'],path+' invalid enum: '+str(value)
@@ -267,12 +270,40 @@ def spin():
     http('POST','/api/spin',1001,{},429,'SPIN_LIMIT_REACHED')
 check('Unverified spin, signature/exclusion rules and concurrent daily limit',spin)
 
+def finish_scheduling():
+    recruiting=create();full=create(capacity=2);join(full)
+    cancelled=create();cancel(cancelled)
+    future=create();finished=create()
+    ids=','.join([recruiting,full,cancelled,future,finished])
+    due=','.join([recruiting,full,cancelled,finished])
+    sql('UPDATE party SET meal_time=DATE_SUB(NOW(),INTERVAL 1 MINUTE) WHERE id IN ('+due+');'
+        +'UPDATE party SET status=4 WHERE id='+finished+';')
+    fields='id,owner_id,meal_time,canteen_id,window_name,max_count,current_count,member_ids,pay_type,remark,cancelled_at,created_at'
+    snapshot=sql('SELECT '+fields+' FROM party WHERE id IN ('+ids+') ORDER BY id;')
+    history=sql('SELECT * FROM user_party_record WHERE party_id IN ('+ids+') ORDER BY party_id,user_id;')
+    print('Waiting for the actual per-minute scheduler on MySQL...',flush=True)
+    started=time.monotonic();deadline=started+75
+    while sql('SELECT COUNT(*) FROM party WHERE id IN ('+recruiting+','+full+') AND status=4;').strip()!='2':
+        assert time.monotonic()<deadline,'Scheduled status compensation did not run within 75 seconds'
+        time.sleep(1)
+    expected={recruiting:'4',full:'4',cancelled:'3',future:'1',finished:'4'}
+    actual=dict(line.split('\t') for line in sql('SELECT id,status FROM party WHERE id IN ('+ids+');').strip().splitlines())
+    assert actual==expected,actual
+    assert sql('SELECT '+fields+' FROM party WHERE id IN ('+ids+') ORDER BY id;')==snapshot
+    assert sql('SELECT * FROM user_party_record WHERE party_id IN ('+ids+') ORDER BY party_id,user_id;')==history
+    for pid,status in [(recruiting,'FINISHED'),(full,'FINISHED'),(cancelled,'CANCELLED')]:
+        assert http('GET','/api/parties/'+pid,2,None,200)['data']['status']==status
+    scheduler_evidence.update({
+        'observedSeconds':round(time.monotonic()-started,2),'partyStatuses':actual,
+        'membershipAndHistoryUnchanged':True})
+check('Per-minute status persistence preserves cancelled/future parties and member history',finish_scheduling)
+
 def sanitize(value):
     if isinstance(value,dict):return {k:('[test token/code hidden]' if k in ('token','code') and k=='token' else sanitize(v)) for k,v in value.items()}
     if isinstance(value,list):return [sanitize(v) for v in value]
     return value
 out=ROOT/'.test-output';out.mkdir(exist_ok=True)
 covered=sorted({e['method']+' '+path for e in exchanges for path in contract['paths'] if re.fullmatch(re.sub(r'\{[^}]+\}',r'[^/]+',path),e['path'].split('?')[0]) and e['method'].lower() in contract['paths'][path]})
-report={'passed':len(results),'requestCount':len(exchanges),'coveredOperations':covered,'schemaValidation':'Required fields, JSON types, enums, patterns, bounds, allOf and response alternatives; not a complete OpenAPI validator. Known OpenAPI nullable semantics supported.','database':opt.database,'results':results,'requests':sanitize(exchanges)}
+report={'passed':len(results),'requestCount':len(exchanges),'coveredOperations':covered,'schemaValidation':'Required fields, JSON types, enums, patterns, bounds, allOf and response alternatives; not a complete OpenAPI validator. Known OpenAPI nullable semantics supported.','database':opt.database,'schedulerEvidence':scheduler_evidence,'results':results,'requests':sanitize(exchanges)}
 (out/'http-results.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf8')
 print(json.dumps({'passed':len(results),'requests':len(exchanges),'coveredOperations':len(covered)},ensure_ascii=False))
