@@ -1,0 +1,34 @@
+# 真实 MySQL 8 测试 profile（需要先启动可访问的 MySQL 8，默认连本机 Docker 容器 127.0.0.1:13417）
+# 运行：.\mvnw.cmd -B test -Dmeeting.test.profile=mysql-it
+spring:
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://127.0.0.1:13417/fandazi_meeting_mysql8_it?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true
+    username: root
+    password: meeting-it-pw
+  sql:
+    init:
+      mode: always
+      encoding: UTF-8
+      schema-locations: "classpath:test-drop-mysql.sql,file:${user.dir}/sql/collection-assistant.sql"
+      data-locations: classpath:test-data-mysql.sql
+  data:
+    redis:
+      repositories:
+        enabled: false
+
+jwt:
+  secret: meeting-assistant-mysql-it-secret-key
+
+wx:
+  secret: ""
+
+fandazi:
+  scheduler:
+    enabled: false
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    local-cache-scope: statement
+    log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl

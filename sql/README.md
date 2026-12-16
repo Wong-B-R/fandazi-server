@@ -1,4 +1,7 @@
-# 数据库建库入口（v2.1）
+# 数据库建库入口
+
+> **集合助手版（2026-12-15 起）**：当前分支的建库基线是 `collection-assistant.sql`（17 表 / 34 外键），
+> 本地演示种子是 `local-seed-meeting.sql`。下面的 v2.1 说明和 `v2.1.*.sql`、`local-seed.sql` 只作历史留存。
 
 验收基线：MySQL 8.0.17+。
 

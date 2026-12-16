@@ -1,56 +1,53 @@
-# 饭搭子 · 后端整合联调版
+# 饭搭子 · 后端（集合助手版）
 
-从团队最新 GitHub 提交重新整合，未使用此前 Codex 的旧整合代码。接口以 contracts/apifox-9067214.openapi.json 为准；数据库采用 v2.1.1-fixed.sql + v2.1.2-patch.sql。旧 docs 和 SQL 草稿仅供溯源。
+本分支（`feat/meeting-assistant-backend`）按**集合助手版**数据库补齐后端：
+饭局与参与权限、集合牌与位置、快捷群聊（去重/未读游标）、座位置顶、站内提醒。
+完整说明见 [docs/集合助手版后端说明.md](docs/集合助手版后端说明.md)。
 
-## 启动
+## 数据库
 
-需要 JDK 17+、Python 3.9+、已启动的 Docker Desktop。本地交付 ZIP 已含 JAR；从 GitHub 克隆或下载源码时，脚本会通过 Maven Wrapper 首次构建，无需手动安装 Maven 或 npm，首次需联网下载依赖。双击“启动后端.cmd”，或在本目录运行：
+- 建表：`sql/collection-assistant.sql`（集合助手版 17 表 / 34 外键）
+- 本地演示/测试种子：`sql/local-seed-meeting.sql`（7 个测试账号：1/2/3/7 已认证、4 未认证、5 管理员、6 封禁；3 个食堂、5 个窗口、3 个设施）
+- 旧版 `v2.1.*.sql`、`local-seed.sql` 仅作历史留存，不再用于本分支
 
-```powershell
-python scripts/local.py start
-```
-
-后端地址 http://127.0.0.1:18080；MySQL 端口 13416，Redis 端口 17389，均只监听本机。首次启动自动创建独立数据库 fandazi_integration 并导入样例；后续保留本地记录，不连接或迁移你们原来的库。
-
-JWT 密钥首次生成在 .local/jwt.secret，不提交、不打进 ZIP。运行 JAR 复制到 .local，避免 Windows 下构建覆盖运行文件。
-
-停止本目录启动的 Java 服务：
+本地 MariaDB（XAMPP，端口 3307，root 空密码）示例：
 
 ```powershell
-python scripts/local.py stop
+D:\xampp\mysql\bin\mysql.exe -h 127.0.0.1 -P 3307 -u root -e "CREATE DATABASE IF NOT EXISTS fandazi_meeting CHARACTER SET utf8mb4;"
+cmd /c "D:\xampp\mysql\bin\mysql.exe -h 127.0.0.1 -P 3307 -u root --default-character-set=utf8mb4 fandazi_meeting < sql\collection-assistant.sql"
+cmd /c "D:\xampp\mysql\bin\mysql.exe -h 127.0.0.1 -P 3307 -u root --default-character-set=utf8mb4 fandazi_meeting < sql\local-seed-meeting.sql"
 ```
 
-停止不删数据库。替换版本前先停止。Docker 服务可另用 docker compose stop 停止。
+> 用 `cmd /c "... < file"` 而不是 PowerShell 管道直传：PowerShell 5.1 管道给原生程序默认按 ASCII 编码，中文种子会丢字（文件本身是 UTF-8 无 BOM）。
 
-## 到时状态同步
+`src/main/resources/application-local.yml`（git 忽略，按 `application-local.example.yml` 自行创建）里把
+`spring.datasource.url` 指向你的库，例如 `jdbc:mysql://localhost:3307/fandazi_meeting?...`。
 
-默认每分钟整点按 Asia/Shanghai 时间，把 `status IN (1,2)` 且 `meal_time <= 当前时间` 的饭局更新为 `4`（已结束）。只更新状态及数据库自动维护的更新时间，保留成员、人数、取消时间和参加历史；已取消、已结束、未来饭局不受影响。接口仍保留按时间判断结束的逻辑。
-
-每批最多 500 条、单轮最多 20 批，各批独立提交；服务恢复后会继续处理积压，超过单轮上限的留待后续分钟。无需新增表或修改 Apifox。需要关闭自动任务时可设置 `fandazi.party.finish.enabled=false`；测试 profile 关闭自动调度，由 mapper 测试和真实 MySQL 自动调度回归分别验证。
-
-## 本地账号
-
-1 为发起同学，2 为参加同学（前端默认），3 为另一位参加同学；均已认证且资料完整。4 是未认证账号。仅 local/test profile 提供 GET /api/dev/token?userId=2，本地前端明确配置 localDevUserId 后使用；正式登录走 wx.login 与 /api/auth/wechat/login。
-
-## 验证
+## 启动与测试
 
 ```powershell
-.\mvnw.cmd -B package
-python scripts/local.py test --skip-build
+.\mvnw.cmd -B -DskipTests package
+java -jar target\fandazi-server-0.0.1-SNAPSHOT.jar --server.port=8080
+# 测试（H2 内存库，不依赖本地 MySQL）
+.\mvnw.cmd -B test
 ```
 
-Windows UTF-8 已由 .mvn/jvm.config 与 local.py 统一设置。Maven 运行 25 项 Java/H2 检查。test 命令在 18081 上启动独立实例，执行 14 组真实 HTTP + MySQL/Redis 回归并退出，只重置 fandazi_integration_test，不重置主联调库。最后一组会等待实际分钟定时器触发，最多等待 75 秒。结果保存在 .test-output/http-results.json。
+真实 MySQL 8 测试（可选，需要 Docker；20 项 = 16 项接口/上下文 + 4 个 MySQL 专属并发回归，约 30 秒）：
 
-已覆盖当前范围的 17 个接口操作；临时群聊在当前契约描述中排除。检查包括响应结构、类型、错误码、分页、空结果、不同排序、最后一席并发、退出整体回滚、迟退去重、邮箱认证与首次登录并发、转盘限额。响应 schema 检查不是完整 OpenAPI 验证器。H2 JSON_CONTAINS 使用 test-only alias，生产 MySQL 使用原生函数，关键流程另经真实 MySQL 验证。
+```powershell
+docker run -d --name fandazi-mysql8-meeting-it --rm -e MYSQL_ROOT_PASSWORD=meeting-it-pw -e TZ=Asia/Shanghai `
+  -p 127.0.0.1:13417:3306 mysql:8.4 --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+.\mvnw.cmd -B test -Dmeeting.test.profile=mysql-it
+```
 
-列表筛选、排序、COUNT 和 LIMIT/OFFSET 已在数据库完成；本次未做容量或吞吐压测。
+`-Dmeeting.test.profile=mysql-it` 会切到 `src/test/resources/application-mysql-it.yml`
+（默认连 `127.0.0.1:13417` 的 `fandazi_meeting_mysql8_it`，自动重建表并导入种子）。
+2026-12-16 已在 MySQL 8.4.13 上跑通 **20/20**（默认 H2 为 16 通过 + 4 个 MySQL 专属并发用例跳过）。
 
-## 真实外部服务
+- 手机验证码登录（`/api/auth/phone/code` + `/api/auth/phone/login`）在本地/测试环境**验证码固定 `123456`**，没有接真实短信。
+- `GET /api/dev/token?userId=1` 仅 local/test profile 可用，方便本地联调。
+- 验证记录：H2 `mvnw test` 16 通过（4 个 MySQL 并发用例跳过）、**MySQL 8.4.13** 20/20；本机 MariaDB 10.11 HTTP 冒烟通过（见说明文档第 4 节）。2026-12-16 已修复润琪缺陷清单 4 条。
 
-本地无 WX_SECRET 时使用替代微信身份；SMTP 未配置时验证码仅写本地日志。真实微信 code2session 与实际邮件投递尚未验证。通过环境变量或 Git 忽略的 application-local.yml 配置 WX_SECRET、MAIL_HOST、MAIL_PORT、MAIL_USERNAME、MAIL_PASSWORD、MAIL_FROM。真实部署另配数据库账号、JWT_SECRET，并使用不启用 local/test 的环境。真机需可访问的服务地址和合法 HTTPS 域名。
+## 旧版脚本说明
 
-## 配套仓库与审阅
-
-配套前端：https://github.com/Wong-B-R/fandazi-miniprogram/tree/integration/backend-contract-20261203
-
-本分支为独立整合候选版，未合并到 main。旧待办已归档至 docs/历史记录，当前范围见 docs/当前交付说明.md。
+`scripts/local.py`、`scripts/verify_http.py`、`compose.yaml` 是 v2.1 旧库的 Docker 联调脚本，**未适配集合助手版**，请勿直接用于本分支。旧 `docs/当前交付说明.md` 等历史文档同理。

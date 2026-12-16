@@ -1,7 +1,7 @@
 spring:
   datasource:
     driver-class-name: org.h2.Driver
-    url: jdbc:h2:mem:fandazi_query_week3;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;NON_KEYWORDS=USER
+    url: jdbc:h2:mem:fandazi_meeting;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;NON_KEYWORDS=USER
     username: sa
     password:
   sql:
@@ -15,15 +15,18 @@ spring:
         enabled: false
 
 jwt:
-  secret: week3-query-test-secret-key-for-h2-only
+  secret: meeting-assistant-test-secret-key-for-h2-only
 
-# Keep fixture-based tests deterministic; the real HTTP suite verifies automatic scheduling.
+wx:
+  secret: ""
+
 fandazi:
-  party:
-    finish:
-      enabled: false
+  scheduler:
+    enabled: false
 
 mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true
+    # 测试里会直接用 JdbcTemplate 改库，关闭会话级缓存避免读到旧值
+    local-cache-scope: statement
     log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl

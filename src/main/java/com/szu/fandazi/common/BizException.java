@@ -48,4 +48,15 @@ public class BizException extends RuntimeException {
 		return new BizException(HttpStatus.NOT_FOUND, code, message);
 	}
 
+	/** 单个字段的 400 校验错误，保持 data.errors[] 结构与旧契约一致。 */
+	public static BizException fieldError(String field, String reason, String message) {
+		return new BizException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_FAILED, "请求参数不合法",
+				new ValidationErrorData(List.of(new ApiFieldError(field, reason, message))));
+	}
+
+	/** 409 状态冲突（业务错误码由调用方指定）。 */
+	public static BizException conflict(String code, String message) {
+		return new BizException(HttpStatus.CONFLICT, code, message);
+	}
+
 }

@@ -17,6 +17,10 @@ import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.Arrays;
 
+/**
+ * 微信 code2session 换取 openid（保留旧微信登录接口的兼容）。
+ * 本地/测试环境未配置 wx.secret 时，按 code 生成稳定的测试 openid，便于联调。
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -26,7 +30,7 @@ public class WxAuthService {
 	private final ObjectMapper objectMapper;
 	private final RestClient restClient = buildRestClient();
 
-	@Value("${wx.appid}")
+	@Value("${wx.appid:}")
 	private String appid;
 
 	@Value("${wx.secret:}")
@@ -34,8 +38,9 @@ public class WxAuthService {
 
 	public String resolveOpenid(String code) {
 		if (secret == null || secret.isBlank()) {
-			if (Arrays.asList(environment.getActiveProfiles()).contains("local")) {
-				log.warn("wx.secret 未配置，local 环境按 code 生成独立测试 openid");
+			if (Arrays.asList(environment.getActiveProfiles()).contains("local")
+					|| Arrays.asList(environment.getActiveProfiles()).contains("test")) {
+				log.warn("wx.secret 未配置，按 code 生成独立测试 openid（仅本地/测试环境）");
 				return "dev_openid_" + Integer.toHexString(code.hashCode());
 			}
 			throw new BizException(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_ERROR, "微信登录未配置");
@@ -68,5 +73,4 @@ public class WxAuthService {
 		factory.setReadTimeout(Duration.ofSeconds(5));
 		return RestClient.builder().requestFactory(factory).build();
 	}
-
 }

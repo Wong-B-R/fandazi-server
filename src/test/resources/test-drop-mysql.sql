@@ -1,0 +1,20 @@
+-- 真实 MySQL 8 测试前清空旧表（避免重复跑测试时建表冲突）
+SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS party_seat_pin;
+DROP TABLE IF EXISTS party_message;
+DROP TABLE IF EXISTS party_location;
+DROP TABLE IF EXISTS system_notification;
+DROP TABLE IF EXISTS user_party_record;
+DROP TABLE IF EXISTS party_window;
+DROP TABLE IF EXISTS party;
+DROP TABLE IF EXISTS canteen_facility;
+DROP TABLE IF EXISTS dish_review_request;
+DROP TABLE IF EXISTS dish_review_image;
+DROP TABLE IF EXISTS dish_review;
+DROP TABLE IF EXISTS dish;
+DROP TABLE IF EXISTS stall;
+DROP TABLE IF EXISTS canteen;
+DROP TABLE IF EXISTS campus_verification_request;
+DROP TABLE IF EXISTS user_profile;
+DROP TABLE IF EXISTS user;
+SET FOREIGN_KEY_CHECKS = 1;

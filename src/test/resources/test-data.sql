@@ -1,43 +1,38 @@
-INSERT INTO user (id, openid, nickname, college, grade, verified, status, verify_status) VALUES
-  (1, 'o1', '郭锦旋', '计算机', '2023', 1, 1, 2),
-  (2, 'o2', '蔡鑫', '计算机', '2023', 1, 1, 2),
-  (3, 'o3', '张润琪', '计算机', '2023', 1, 1, 1),
-  (4, 'o4', '周星宇', '计算机', '2023', 1, 0, 2);
+-- 集合助手版测试固定数据
+-- 用户：1 小林、2 王沐晨、3 周同学、7 赵同学（均认证+正常）；4 未认证；5 管理员；6 封禁
+INSERT INTO user (id, nickname, avatar, role, verify_status, status, created_at) VALUES
+  (1, '小林', '', 'USER', 2, 1, CURRENT_TIMESTAMP),
+  (2, '王沐晨', '', 'USER', 2, 1, CURRENT_TIMESTAMP),
+  (3, '周同学', '', 'USER', 2, 1, CURRENT_TIMESTAMP),
+  (4, '新同学', '', 'USER', 0, 1, CURRENT_TIMESTAMP),
+  (5, '管理员', '', 'ADMIN', 2, 1, CURRENT_TIMESTAMP),
+  (6, '封禁用户', '', 'USER', 2, 0, CURRENT_TIMESTAMP),
+  (7, '赵同学', '', 'USER', 2, 1, CURRENT_TIMESTAMP);
 
-INSERT INTO user_profile (user_id, taste_tags) VALUES
-  (1, '["LIGHT"]'),
-  (2, '["SPICY"]'),
-  (3, '["VEGETARIAN"]'),
-  (4, '["HALAL"]');
+INSERT INTO user_profile (user_id, credit_score) VALUES (1, 100), (2, 100), (3, 100), (4, 100), (7, 100);
 
-INSERT INTO canteen (id, name, enabled) VALUES
-  (1, '荔山餐厅', 1),
-  (2, '荔园餐厅', 1),
-  (3, '停用食堂', 0);
+INSERT INTO canteen (id, name, location, enabled) VALUES
+  (101, '荔山食堂', '粤海校区', 1),
+  (102, '欣园食堂', '粤海校区', 1),
+  (103, '停用食堂', '', 0);
 
-INSERT INTO party (id, owner_id, meal_time, canteen_id, window_name, max_count, current_count, member_ids, pay_type, remark, status, cancelled_at) VALUES
-  (1, 1, '2030-01-02 12:00:00', 1, '三楼粤菜', 4, 2, '[1,2]', 1, '', 1, NULL),
-  (2, 1, '2030-01-03 18:00:00', 2, NULL, 2, 2, '[1,3]', 2, '', 2, NULL),
-  (3, 1, '2030-01-04 12:00:00', 1, NULL, 4, 2, '[1,2]', 1, '', 3, '2029-12-01 10:00:00'),
-  (4, 1, '2020-01-01 12:00:00', 1, NULL, 4, 2, '[1,2]', 1, '', 1, NULL),
-  (5, 2, '2030-01-05 12:00:00', 2, NULL, 4, 2, '[2,3]', 1, '', 1, NULL),
-  (6, 3, '2030-01-06 12:00:00', 3, NULL, 4, 1, '[3]', 1, '', 1, NULL),
-  (7, 1, '2030-01-07 12:00:00', 1, NULL, 4, 1, '[1]', 1, '', 1, NULL),
-  (8, 2, '2030-01-08 12:00:00', 1, NULL, 4, 2, '[2,1]', 1, '', 3, '2029-12-02 10:00:00'),
-  (9, 1, '2030-01-09 12:00:00', 1, NULL, 4, 1, '[1]', 1, '', 1, NULL);
+INSERT INTO stall (id, canteen_id, name, floor_label, enabled) VALUES
+  (201, 101, '香酥鸡腿窗口', '三楼', 1),
+  (202, 101, '蜜汁烧腊窗口', '三楼', 1),
+  (203, 101, '家常快餐窗口', '二楼', 1),
+  (204, 102, '一楼快餐', '一楼', 1),
+  (205, 101, '停用窗口', '三楼', 0);
 
-INSERT INTO user_party_record (user_id, party_id, joined_at, left_at) VALUES
-  (1, 1, '2029-01-01 10:00:00', NULL),
-  (2, 1, '2029-01-01 11:00:00', NULL),
-  (1, 2, '2029-01-02 10:00:00', NULL),
-  (3, 2, '2029-01-02 11:00:00', NULL),
-  (1, 3, '2029-01-03 10:00:00', NULL),
-  (2, 3, '2029-01-03 11:00:00', NULL),
-  (1, 4, '2019-01-01 10:00:00', NULL),
-  (2, 4, '2019-01-01 11:00:00', NULL),
-  (2, 5, '2029-01-04 10:00:00', NULL),
-  (3, 6, '2029-01-05 10:00:00', NULL),
-  (1, 7, '2029-01-06 10:00:00', NULL),
-  (2, 8, '2029-01-07 10:00:00', NULL),
-  (1, 8, '2029-01-07 11:00:00', NULL),
-  (2, 9, '2029-01-08 10:00:00', '2029-01-09 10:00:00');
+INSERT INTO canteen_facility (id, canteen_id, floor_label, name, enabled) VALUES
+  (301, 101, '三楼', '楼梯口', 1),
+  (302, 101, '二楼', '饮水机', 1),
+  (303, 102, '一楼', '入口', 1);
+
+-- 显式主键后把自增起点挪到 1000，避免后续自增冲突
+ALTER TABLE user ALTER COLUMN id RESTART WITH 1000;
+ALTER TABLE campus_verification_request ALTER COLUMN id RESTART WITH 1000;
+ALTER TABLE canteen_facility ALTER COLUMN id RESTART WITH 1000;
+ALTER TABLE party ALTER COLUMN id RESTART WITH 1000;
+ALTER TABLE user_party_record ALTER COLUMN id RESTART WITH 1000;
+ALTER TABLE party_location ALTER COLUMN id RESTART WITH 1000;
+ALTER TABLE system_notification ALTER COLUMN id RESTART WITH 1000;

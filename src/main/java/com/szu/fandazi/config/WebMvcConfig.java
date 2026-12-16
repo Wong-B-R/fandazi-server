@@ -20,6 +20,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
 						"/api/hello",
 						"/api/auth/wechat/login",
 						"/api/auth/wx-login",
+						"/api/auth/phone/code",
+						"/api/auth/phone/login",
 						"/api/dev/**"
 				);
 	}
