@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><title>饭搭子 · 管理端</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#faf7ef;color:#34291f;font:15px/1.6 system-ui}
+main{max-width:1060px;margin:48px auto;padding:0 30px}header,article,nav,section{display:flex;align-items:center;gap:14px}
+header{justify-content:space-between}h1{font-size:26px}small{color:#86796b}nav{margin:15px 0 26px;border-bottom:1px solid #e4ded3}
+button,input,select,label{font:inherit;border:1px solid #e8e2d9;background:white;border-radius:10px;padding:8px 14px;color:inherit}
+button,label{cursor:pointer;white-space:nowrap}button:hover,label:hover{border-color:#cb5726}nav button{background:none;border:none;border-radius:0;padding:14px}
+.active{color:#ba4615;box-shadow:inset 0 -3px}.primary{background:#b84819;color:white;border:none}
+article,form{background:white;border-radius:16px;padding:20px;margin-bottom:12px;border:1px solid #ede7dc}
+.grow{flex:1;overflow-wrap:anywhere}img,.blank{width:106px;height:80px;object-fit:cover;border-radius:9px;background:#f6f1e7;cursor:zoom-in}
+.blank{display:grid;place-items:center;color:#938979;cursor:default}input{width:155px}input[type=password]{flex:1}
+p{white-space:pre-wrap;margin:5px 0}dialog{padding:0;border:0;border-radius:14px}dialog img{display:block;width:auto;height:auto;max-width:88vw;max-height:85vh;cursor:zoom-out}dialog::backdrop{background:#17130fbb}
+#note{color:#ac4419}b{font-size:17px}a{color:inherit}
+</style>
+<main>
+<header><h1>饭搭子　<small>管理端</small></h1><div id="actions" hidden><button onclick="load()">刷新</button> <button onclick="logout()">退出</button></div></header>
+<form id="login" method="post">
+  <input id="username" autocomplete="username" placeholder="管理员账号" required>
+  <input type="password" id="password" autocomplete="current-password" placeholder="密码" required>
+  <button type="submit" class="primary">登录</button>
+</form>
+<div id="note" role="status"></div><nav id="tabs"></nav><div id="rows"></div>
+</main><dialog id="zoom" onclick="this.close()"><img alt="图片预览"></dialog>
+<script src="admin.js"></script></html>

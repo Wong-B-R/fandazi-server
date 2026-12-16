@@ -1,0 +1,197 @@
+package com.szu.fandazi.controller;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.szu.fandazi.common.*;
+import com.szu.fandazi.service.FoodFiles;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.transaction.annotation.Transactional;
+import java.time.Instant;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.*;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.context.annotation.PropertySource;
+
+@RestController
+@RequestMapping("/api/food")
+@PropertySource(value="file:.local/admin.properties", ignoreResourceNotFound=true)
+public class FoodController {
+    private final JdbcTemplate db;
+    private final ObjectMapper json;
+
+    private final FoodFiles files;
+    private final HttpServletRequest request;
+    private final String username;
+    private final String password;
+
+    public FoodController(JdbcTemplate db, ObjectMapper json, FoodFiles files,
+                          HttpServletRequest request,
+                          @Value("${food.admin.username:admin}") String username,
+                          @Value("${food.admin.password:}") String password) {
+        this.db = db;
+        this.json = json;
+        this.files = files;
+        this.request = request;
+        this.username = username;
+        this.password = password;
+    }
+
+    record Login(String username, String password) {}
+
+    @PostMapping("/admin/login")
+    public Result<Void> login(@RequestBody Login input) {
+        if (password.isBlank() || !username.equals(input.username()) || !password.equals(input.password()))
+            throw BizException.unauthorized("账号或密码错误");
+        var session = request.getSession();
+        request.changeSessionId();
+        session.setAttribute("foodAdmin",true);
+        return Result.ok();
+    }
+
+    @PostMapping("/admin/logout")
+    public Result<Void> logout() {
+        var session = request.getSession(false);
+        if (session != null) session.invalidate();
+        return Result.ok();
+    }
+
+    private void admin() {
+        var session = request.getSession(false);
+        if (session == null || !Boolean.TRUE.equals(session.getAttribute("foodAdmin")))
+            throw BizException.forbidden("请先登录管理端");
+    }
+
+    private static String image(String value) {
+        if (value == null || value.length() > 3000000 ||
+                !(value.startsWith("data:image/jpeg;base64,") || value.startsWith("data:image/png;base64,")))
+            throw new BizException("请使用较小的 JPG 或 PNG 图片");
+        return value;
+    }
+
+    @GetMapping("/campus")
+    public Result<Integer> campus() {
+        return Result.ok(db.queryForObject("SELECT verify_status FROM user WHERE id=?", Integer.class, UserContext.get()));
+    }
+
+    @Transactional
+    @PostMapping("/campus")
+    public Result<Void> submit(@RequestBody FoodFiles.Card card) {
+        long uid = UserContext.get();
+        image(card.photo());
+        if (db.update("UPDATE user SET verify_status=1,verified=0 WHERE id=?",uid)==0)
+            throw BizException.notFound("用户不存在");
+        files.update(data -> data.cards.put(uid,card));
+        return Result.ok();
+    }
+
+    record Review(long dishId, int stars, String text, List<String> photos) {}
+    @PostMapping("/review")
+    public Result<Void> review(@RequestBody Review r) throws java.io.IOException {
+        if (r.stars()<1 || r.stars()>5 || r.photos().size()>3) throw new BizException("请检查评分和图片数量");
+        r.photos().forEach(FoodController::image);
+        if (db.queryForObject("SELECT COUNT(*) FROM dish WHERE id=?",Integer.class,r.dishId())==0)
+            throw BizException.notFound("菜品不存在");
+        String photos = json.writeValueAsString(r.photos());
+        files.update(data -> {
+            if (data.offline.contains(r.dishId())) throw new BizException("菜品已下架");
+            long id = data.reviews.isEmpty() ? 1 : data.reviews.get(0).id()+1;
+            data.reviews.add(0,new FoodFiles.Review(id,UserContext.get(),r.dishId(),r.stars(),
+                    r.text(),photos,Instant.now().getEpochSecond(),"pending"));
+        });
+        return Result.ok();
+    }
+
+    @GetMapping("/menu")
+    public Result<?> menu() { return list(false); }
+
+    @GetMapping("/admin")
+    public Result<?> dashboard() {
+        admin();
+        return list(true);
+    }
+
+    private Result<?> list(boolean manage) {
+        var data = new HashMap<String,Object>();
+        var local = files.read();
+        if (manage) {
+            var cards = db.queryForList("SELECT id,nickname FROM user WHERE verify_status=1");
+            cards.removeIf(row -> !local.cards.containsKey(id(row)));
+            cards.forEach(row -> {
+                var card = local.cards.get(id(row));
+                row.put("card_kind",card.kind());
+                row.put("card_photo",card.photo());
+            });
+            data.put("cards",cards);
+        }
+        var halls = db.queryForList("SELECT id,name FROM canteen WHERE enabled=1");
+        halls.forEach(row -> row.put("cover",local.covers.get(id(row))));
+        data.put("halls",halls);
+        data.put("windows",db.queryForList("SELECT s.id,s.name,s.canteen_id FROM stall s JOIN canteen c ON c.id=s.canteen_id WHERE c.enabled=1"));
+        var dishes = db.queryForList("SELECT d.id,d.name,d.stall_id FROM dish d JOIN stall s ON s.id=d.stall_id JOIN canteen c ON c.id=s.canteen_id WHERE c.enabled=1");
+        if (!manage) dishes.removeIf(row -> local.offline.contains(id(row)));
+        Map<Long,Object> names = new HashMap<>();
+        for (var row : dishes) {
+            long id = id(row);
+            names.put(id,row.get("name"));
+            row.put("photo",local.photos.get(id));
+            row.put("enabled",local.offline.contains(id) ? 0 : 1);
+        }
+        data.put("dishes",dishes);
+        var reviews = new ArrayList<Map<String,Object>>();
+        var authors = new HashMap<Long,String>();
+        for (var r : local.reviews) {
+            if (!names.containsKey(r.dishId()) || (!manage && !"approved".equals(r.state()))) continue;
+            String author = authors.computeIfAbsent(r.userId(),uid ->
+                    db.queryForObject("SELECT COALESCE(MAX(nickname),'同学') FROM user WHERE id=?",String.class,uid));
+            reviews.add(Map.of("id",r.id(),"dish_id",r.dishId(),"stars",r.stars(),"content",r.content(),
+                    "photos",r.photos(),"state",r.state(),"nickname",author,"name",names.get(r.dishId()),
+                    "created",r.created(),"mine",Objects.equals(UserContext.get(),r.userId())));
+        }
+        data.put("reviews",reviews);
+        return Result.ok(data);
+    }
+
+    private static long id(Map<String,Object> row) { return ((Number)row.get("id")).longValue(); }
+
+    record Decision(String state) {}
+    @Transactional
+    @PostMapping("/admin/{type}/{id}")
+    public Result<Void> decide(@PathVariable String type,@PathVariable long id,@RequestBody Decision input) {
+        admin();
+        boolean pass = "approved".equals(input.state());
+        boolean card = type.equals("campus");
+        if (!pass && !"rejected".equals(input.state()) && !(type.equals("review") && "hidden".equals(input.state())))
+            throw new BizException("无效操作");
+        if (card) {
+            if (db.update("UPDATE user SET verify_status=?,verified=? WHERE id=? AND verify_status=1",pass?2:3,pass?1:0,id)==0)
+                throw new BizException("没有待审核的申请");
+            files.update(data -> {
+                if (data.cards.remove(id)==null) throw new BizException("没有待审核的证件");
+            });
+        } else if (type.equals("review")) {
+            files.update(data -> data.reviews.replaceAll(r -> r.id()==id ? r.withState(input.state()) : r));
+        } else throw new BizException("无效操作");
+        return Result.ok();
+    }
+
+    record Edit(String name, long stall, boolean enabled, String photo) {}
+    @Transactional
+    @PostMapping("/edit/{type}/{id}")
+    public Result<Void> edit(@PathVariable String type,@PathVariable long id,@RequestBody Edit e) {
+        admin();
+        if (type.equals("hall")) {
+            files.update(data -> data.covers.put(id,image(e.photo())));
+        } else if (type.equals("dish")) {
+            if (e.name()==null || e.name().isBlank()) throw new BizException("请填写菜名");
+            if (db.update("UPDATE dish SET name=?,stall_id=? WHERE id=? AND EXISTS (SELECT 1 FROM stall WHERE id=?)",
+                    e.name().trim(),e.stall(),id,e.stall())==0) throw new BizException("菜品或窗口不存在");
+            files.update(data -> {
+                if (e.enabled()) data.offline.remove(id);
+                else data.offline.add(id);
+                if (e.photo()!=null) data.photos.put(id,image(e.photo()));
+            });
+        } else throw new BizException("无效操作");
+        return Result.ok();
+    }
+}

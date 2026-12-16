@@ -54,3 +54,13 @@ Windows UTF-8 已由 .mvn/jvm.config 与 local.py 统一设置。Maven 运行 25
 配套前端：https://github.com/Wong-B-R/fandazi-miniprogram/tree/integration/backend-contract-20261203
 
 本分支为独立整合候选版，未合并到 main。旧待办已归档至 docs/历史记录，当前范围见 docs/当前交付说明.md。
+
+## 本地管理员
+
+在后端目录的 `.local/admin.properties` 中设置 `food.admin.username` 和 `food.admin.password`，每行一项，格式为键=值。该文件不入 Git。修改后重启后端生效。未配置密码时禁止管理员登录。
+
+运行 python3 scripts/local.py start，打开 http://127.0.0.1:18080/admin.html，使用账号密码登录。管理员会话与小程序用户登录分开。
+
+沿用 v2.1.1 和 v2.1.2 的原表结构。认证更新 user.verify_status 和 verified，菜品编辑更新 dish.name 和 stall_id。证件、评价、图片及下架记录存放在后端工作目录的 .local/food.json，审核后清除证件图片。该文件不入 Git。单机运行，重启沿用同一文件，切换数据库时请通过 FOOD_FILE 指定各自的文件。
+
+暖食版提交后点后台「刷新」，选图或修改菜品后点该行「保存」。重新进入小程序对应页面查看结果。开发令牌仅供本机联调。

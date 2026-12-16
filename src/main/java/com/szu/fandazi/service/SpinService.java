@@ -19,6 +19,7 @@ import java.util.concurrent.ThreadLocalRandom;
 public class SpinService {
     private final UserMapper users;
     private final JdbcTemplate jdbc;
+    private final FoodFiles files;
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private record NamedId(long id, String name) {}
 
@@ -31,15 +32,23 @@ public class SpinService {
                 Long.class, userId, Timestamp.valueOf(now.toLocalDate().atStartOfDay()), Timestamp.valueOf(now.toLocalDate().plusDays(1).atStartOfDay()));
         if (used != null && used >= 15)
             throw new BizException(HttpStatus.TOO_MANY_REQUESTS, ErrorCode.SPIN_LIMIT_REACHED, "今日转盘次数已达上限（15 次）");
-        List<NamedId> canteens = jdbc.query("SELECT c.id,c.name FROM canteen c WHERE c.enabled=1 AND EXISTS (SELECT 1 FROM stall s JOIN dish d ON d.stall_id=s.id AND d.is_signature=1 WHERE s.canteen_id=c.id) ORDER BY c.id",
-                (rs, n) -> new NamedId(rs.getLong("id"), rs.getString("name"))).stream().filter(c -> !excluded.contains(c.id())).toList();
-        if (canteens.isEmpty()) throw new BizException(HttpStatus.CONFLICT, ErrorCode.SPIN_NO_CANDIDATE, "当前没有可推荐的招牌菜，请调整排除项");
-        NamedId canteen = pick(canteens);
-        List<NamedId> stalls = jdbc.query("SELECT s.id,s.name FROM stall s WHERE s.canteen_id=? AND EXISTS (SELECT 1 FROM dish d WHERE d.stall_id=s.id AND d.is_signature=1) ORDER BY s.id",
-                (rs,n) -> new NamedId(rs.getLong("id"),rs.getString("name")),canteen.id());
-        NamedId stall = pick(stalls);
-        NamedId dish = pick(jdbc.query("SELECT id,name FROM dish WHERE stall_id=? AND is_signature=1 ORDER BY id",
-                (rs,n) -> new NamedId(rs.getLong("id"),rs.getString("name")),stall.id()));
+        var offline = files.read().offline;
+        var choices = new LinkedHashMap<NamedId,Map<NamedId,List<NamedId>>>();
+        jdbc.query("""
+                SELECT c.id,c.name,s.id,s.name,d.id,d.name FROM canteen c
+                JOIN stall s ON s.canteen_id=c.id JOIN dish d ON d.stall_id=s.id
+                WHERE c.enabled=1 AND d.is_signature=1 ORDER BY c.id,s.id,d.id
+                """, rs -> {
+            if (excluded.contains(rs.getLong(1)) || offline.contains(rs.getLong(5))) return;
+            choices.computeIfAbsent(new NamedId(rs.getLong(1),rs.getString(2)), k -> new LinkedHashMap<>())
+                    .computeIfAbsent(new NamedId(rs.getLong(3),rs.getString(4)), k -> new ArrayList<>())
+                    .add(new NamedId(rs.getLong(5),rs.getString(6)));
+        });
+        if (choices.isEmpty()) throw new BizException(HttpStatus.CONFLICT, ErrorCode.SPIN_NO_CANDIDATE, "当前没有可推荐的招牌菜，请调整排除项");
+        NamedId canteen = pick(new ArrayList<>(choices.keySet()));
+        var stalls = choices.get(canteen);
+        NamedId stall = pick(new ArrayList<>(stalls.keySet()));
+        NamedId dish = pick(stalls.get(stall));
         jdbc.update("INSERT INTO spin_log (user_id,canteen_id,stall_id,dish_id,created_at) VALUES (?,?,?,?,?)",
                 userId,canteen.id(),stall.id(),dish.id(),Timestamp.valueOf(now));
         return new SpinResult(""+canteen.id(),canteen.name(),""+stall.id(),stall.name(),""+dish.id(),dish.name());
