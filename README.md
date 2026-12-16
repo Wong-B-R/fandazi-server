@@ -64,3 +64,7 @@ Windows UTF-8 已由 .mvn/jvm.config 与 local.py 统一设置。Maven 运行 25
 沿用 v2.1.1 和 v2.1.2 的原表结构。认证更新 user.verify_status 和 verified，菜品编辑更新 dish.name 和 stall_id。证件、评价、图片及下架记录存放在后端工作目录的 .local/food.json，审核后清除证件图片。该文件不入 Git。单机运行，重启沿用同一文件，切换数据库时请通过 FOOD_FILE 指定各自的文件。
 
 暖食版提交后点后台「刷新」，选图或修改菜品后点该行「保存」。重新进入小程序对应页面查看结果。开发令牌仅供本机联调。
+
+### 可选的校园认证演示
+
+用 scripts/local.py 启动本地 Docker 联调环境后，在后端根目录运行 `python3 scripts/demo_cards.py`，在管理页点击「刷新」。脚本通过开发接口提交 3 张学生证和 2 张校园卡示意图，人物和资料均为虚构。重复运行会将这 5 个演示账号重新置为待审核，便于再次演示。正常启动不会执行此脚本。
