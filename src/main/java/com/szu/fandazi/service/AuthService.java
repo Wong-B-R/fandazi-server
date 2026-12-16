@@ -41,6 +41,7 @@ public class AuthService {
 
 	@Value("${fandazi.phone.mock-code:123456}")
 	private String mockCode;
+    private final org.springframework.core.env.Environment environment;
 
 	@Value("${fandazi.phone.code-ttl-seconds:300}")
 	private long codeTtlSeconds;
@@ -56,6 +57,8 @@ public class AuthService {
 
 	/** 发送手机验证码（本地固定 123456）。 */
 	public PhoneCodeData sendCode(String rawPhone) {
+        if (!environment.matchesProfiles("local","test","mysql-it"))
+            throw new BizException(HttpStatus.SERVICE_UNAVAILABLE,"SMS_NOT_CONFIGURED","未配置短信服务");
 		String phone = rawPhone.trim();
 		LocalDateTime now = Dates.now();
 		CodeEntry current = codes.get(phone);

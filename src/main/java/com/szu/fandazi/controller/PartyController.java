@@ -54,8 +54,9 @@ public class PartyController {
 			@RequestParam(value = "pageSize", required = false) String pageSize,
 			@RequestParam(value = "timeFilter", required = false) String timeFilter,
 			@RequestParam(value = "canteenId", required = false) String canteenId,
-			@RequestParam(value = "onlyRecruiting", required = false) String onlyRecruiting) {
-		return Result.ok(partyService.listParties(page, pageSize, timeFilter, canteenId, onlyRecruiting));
+			@RequestParam(value = "onlyRecruiting", required = false) String onlyRecruiting,
+            @RequestParam(value="sort", defaultValue="lifecycle") String sort) {
+		return Result.ok(partyService.listParties(page, pageSize, timeFilter, canteenId, onlyRecruiting, sort));
 	}
 
 	/** 查看饭局详情。 */

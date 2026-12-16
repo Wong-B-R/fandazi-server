@@ -35,3 +35,5 @@ INSERT INTO canteen_facility (id, canteen_id, floor_label, name, enabled) VALUES
   (301, 101, '三楼', '楼梯口', 1),
   (302, 101, '二楼', '饮水机', 1),
   (303, 102, '一楼', '入口', 1);
+
+INSERT INTO dish (id,stall_id,name) VALUES (401,201,'香酥鸡腿饭'),(402,202,'蜜汁鸡翅'),(403,204,'番茄鸡蛋饭');

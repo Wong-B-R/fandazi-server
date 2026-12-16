@@ -239,7 +239,7 @@ CREATE TABLE dish_review (
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '最近一次作者提交时间',
   deleted_at DATETIME NULL COMMENT '软删除时间',
   PRIMARY KEY (id),
-  UNIQUE KEY uk_review_context (user_id, dish_id, context_key, live_marker),
+  KEY idx_review_context (user_id, dish_id, context_key, live_marker),
   UNIQUE KEY uk_review_audit_trace (audit_trace_id),
   KEY idx_review_public (dish_id, audit_status, deleted_at, updated_at, id),
   KEY idx_review_public_rating (dish_id, audit_status, deleted_at, rating, updated_at, id),
@@ -376,3 +376,13 @@ CREATE TABLE party_seat_pin (
 --    开饭提醒仅站内，事件键含饭局、参与版本和提醒配置版本。投递失败可重扫，到期重验，按收件人和事件键去重。
 -- 8. 旧库若已有自由群聊，保留旧存储只读，另定历史映射、游标及未完成投递的切换方案，禁止丢弃在途消息。
 --    历史集合点无法可靠拆分时保留原文，旧局未分牌前不展示。先核对楼层、参照物及生效范围再迁移。
+
+CREATE TABLE food_image (
+  object_key VARCHAR(64) PRIMARY KEY,
+  owner_id BIGINT NOT NULL,
+  purpose VARCHAR(12) NOT NULL,
+  mime VARCHAR(16) NOT NULL,
+  content MEDIUMBLOB NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_food_image_owner FOREIGN KEY(owner_id) REFERENCES user(id)
+);

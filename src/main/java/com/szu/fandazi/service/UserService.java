@@ -30,6 +30,7 @@ import java.time.LocalDateTime;
 public class UserService {
 
 	private final UserMapper userMapper;
+    private final FoodImages images;
 	private final UserProfileMapper userProfileMapper;
 	private final CampusVerificationMapper campusVerificationMapper;
 	private final PermissionService permissionService;
@@ -112,9 +113,6 @@ public class UserService {
 		if (user == null) {
 			throw BizException.unauthorized("用户不存在");
 		}
-		if (Integer.valueOf(2).equals(user.getVerifyStatus())) {
-			throw BizException.conflict(com.szu.fandazi.common.ErrorCode.ALREADY_VERIFIED, "当前账号已完成校园认证");
-		}
 		if (Integer.valueOf(1).equals(user.getVerifyStatus())) {
 			throw BizException.conflict(MeetingCodes.VERIFICATION_PENDING, "已有待审核的校园认证申请");
 		}
@@ -126,7 +124,8 @@ public class UserService {
 		if (objectKey.codePointCount(0, objectKey.length()) > 512) {
 			throw BizException.fieldError("documentObjectKey", "OUT_OF_RANGE", "证件图片对象键最长 512 字符");
 		}
-		LocalDateTime now = Dates.now();
+		images.checkOwner(userId, "CARD", objectKey);
+        LocalDateTime now = Dates.now();
 		CampusVerificationRequest entity = new CampusVerificationRequest();
 		entity.setUserId(userId);
 		entity.setDocumentType(request.documentType());

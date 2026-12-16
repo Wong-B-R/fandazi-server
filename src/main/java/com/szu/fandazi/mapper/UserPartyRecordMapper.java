@@ -38,6 +38,11 @@ public interface UserPartyRecordMapper extends BaseMapper<UserPartyRecord> {
 	@Select("SELECT * FROM user_party_record WHERE user_id = #{userId} AND left_at IS NULL ORDER BY joined_at DESC, id DESC")
 	List<UserPartyRecord> listActiveByUser(@Param("userId") Long userId);
 
+    @Select("SELECT COUNT(*) FROM user_party_record r JOIN party p ON p.id=r.party_id " +
+            "WHERE r.user_id=#{user} AND r.left_at IS NULL AND p.status IN (1,2) " +
+            "AND p.meal_time > #{start} AND p.meal_time < #{end}")
+    int overlaps(@Param("user") Long user, @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
 	/** 退出：写离开时间与提前/临近标记，保留参与轮次。 */
 	@Update("UPDATE user_party_record SET left_at = #{leftAt}, last_exit_at = #{leftAt}, last_exit_kind = #{kind} WHERE id = #{id}")
 	int markExit(@Param("id") Long id, @Param("leftAt") LocalDateTime leftAt, @Param("kind") String kind);

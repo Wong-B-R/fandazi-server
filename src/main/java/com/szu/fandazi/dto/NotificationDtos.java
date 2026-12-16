@@ -17,6 +17,6 @@ public final class NotificationDtos {
 			String actorId,
 			String verificationRequestId,
 			String createdAt,
-			String readAt) {
+			String readAt, String popupHandledAt) {
 	}
 }

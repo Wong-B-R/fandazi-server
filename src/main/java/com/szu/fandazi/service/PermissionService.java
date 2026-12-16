@@ -37,10 +37,17 @@ public class PermissionService {
 		return user;
 	}
 
+	/** 重审期间仍可退出或取消原有饭局。 */
+	public void requireActiveAccount(Long userId) {
+		if (!Integer.valueOf(1).equals(requireUser(userId).getStatus())) {
+			throw BizException.forbidden("账号不可用");
+		}
+	}
+
 	/** 管理端操作：只有 role=ADMIN 允许。 */
 	public User requireAdmin(Long userId) {
 		User user = requireUser(userId);
-		if (!"ADMIN".equals(user.getRole())) {
+		if (!"ADMIN".equals(user.getRole()) || !Integer.valueOf(1).equals(user.getStatus())) {
 			throw new BizException(HttpStatus.FORBIDDEN, ErrorCode.PERMISSION_DENIED, "需要管理员权限");
 		}
 		return user;

@@ -92,7 +92,9 @@ public class PartyService {
 	 */
 	@Transactional(rollbackFor = Exception.class)
 	public PartyDetailView create(Long userId, CreatePartyRequest request) {
-		User owner = permissionService.requireEligible(userId);
+		// 同一用户的发起和加入先锁同一行，再建立事务读快照。
+        userMapper.selectForUpdate(userId);
+        User owner = permissionService.requireEligible(userId);
 		LocalDateTime now = Dates.now();
 
 		String title = requireText(request.title(), "title", 24, "饭局名称");
@@ -117,7 +119,8 @@ public class PartyService {
 		Long canteenId = Ids.parseBody(request.canteenId(), "canteenId");
 		Long stallId = Ids.parseBody(request.stallId(), "stallId");
 
-		// 校验食堂/窗口/约定点
+
+        // 校验食堂/窗口/约定点
 		Canteen canteen = canteenMapper.selectForUpdate(canteenId);
 		if (canteen == null || !Integer.valueOf(1).equals(canteen.getEnabled())) {
 			throw new BizException(HttpStatus.NOT_FOUND, ErrorCode.CANTEEN_NOT_FOUND, "食堂不存在或已停用");
@@ -133,7 +136,8 @@ public class PartyService {
 				point.directionCode(), point.distanceCode(), point.tags(), "point");
 
 		// 集合牌编号：同食堂有效牌内 000-999 取最小可用（已持有食堂行锁）
-		String signNo = allocateSignNo(canteenId);
+		checkSchedule(userId, mealTime);
+        String signNo = allocateSignNo(canteenId);
 
 		Party party = new Party();
 		party.setOwnerId(owner.getId());
@@ -190,11 +194,16 @@ public class PartyService {
 		throw BizException.conflict(MeetingCodes.SIGN_BOARD_EXHAUSTED, "本食堂集合牌编号已用完，请稍后再试");
 	}
 
-	// ==================== 查询 ====================
+	private void checkSchedule(Long userId, LocalDateTime at) {
+        if (recordMapper.overlaps(userId, at.minusMinutes(END_AFTER_MINUTES), at.plusMinutes(END_AFTER_MINUTES)) > 0)
+            throw BizException.conflict("PARTY_TIME_CONFLICT", "已有饭局与该时段重叠，两场饭局开始时间需至少间隔75分钟");
+    }
+
+    // ==================== 查询 ====================
 
 	/** 浏览 / 筛选饭局（分页，按生命周期排序）。 */
 	public PageData<PartyOverview> listParties(String pageRaw, String pageSizeRaw, String timeFilter,
-			String canteenIdRaw, String onlyRecruitingRaw) {
+			String canteenIdRaw, String onlyRecruitingRaw, String sort) {
 		Pages.Page p = Pages.parse(pageRaw, pageSizeRaw, 20);
 		LocalDateTime now = Dates.now();
 
@@ -203,19 +212,35 @@ public class PartyService {
 			wrapper.eq(Party::getCanteenId, Ids.parseBody(canteenIdRaw, "canteenId"));
 		}
 		boolean onlyRecruiting = parseBoolean(onlyRecruitingRaw, "onlyRecruiting", false);
-		if (timeFilter != null && !timeFilter.isBlank()) {
+		boolean period = "lunch".equals(timeFilter) || "dinner".equals(timeFilter);
+        if (!period && timeFilter != null && !timeFilter.isBlank()) {
 			LocalDateTime[] range = timeRange(timeFilter.trim(), now);
 			wrapper.ge(Party::getMealTime, range[0]).lt(Party::getMealTime, range[1]);
 		}
 		List<Party> all = partyMapper.selectList(wrapper);
-		if (onlyRecruiting) {
+		if (period) {
+            all = all.stream().filter(m -> (m.getMealTime().getHour() < 15) == "lunch".equals(timeFilter)).toList();
+        }
+        if (onlyRecruiting) {
 			all = all.stream().filter(party -> {
 				String s = PartyLifecycle.status(party, now);
-				return "RECRUITING".equals(s) || "FULL".equals(s);
+				return "RECRUITING".equals(s);
 			}).toList();
 		}
 		List<Party> sorted = new ArrayList<>(all);
-		sorted.sort(lifecycleComparator(now));
+		Comparator<Party> order = switch (sort) {
+            case "soon" -> Comparator.comparing(Party::getMealTime);
+            case "newest" -> Comparator.comparing(Party::getCreatedAt).reversed();
+            case "seats" -> {
+                var seats = new java.util.HashMap<Long,Integer>();
+                for (Party m : sorted) seats.put(m.getId(), "RECRUITING".equals(PartyLifecycle.status(m, now))
+                    ? m.getMaxCount() - recordMapper.countActive(m.getId()) : -1);
+                yield Comparator.<Party>comparingInt(m -> seats.get(m.getId())).reversed().thenComparing(Party::getMealTime);
+            }
+            case "lifecycle" -> lifecycleComparator(now);
+            default -> throw BizException.fieldError("sort","INVALID_FORMAT","不支持的排序");
+        };
+        sorted.sort(order.thenComparing(Party::getId, Comparator.reverseOrder()));
 		long total = sorted.size();
 		int from = Math.min(p.offset(), sorted.size());
 		int to = Math.min(from + p.pageSize(), sorted.size());
@@ -269,6 +294,9 @@ public class PartyService {
 				continue;
 			}
 			PartyOverview o = overview(party, now);
+			if (!includeHistory && ("CANCELLED".equals(o.status()) || "FINISHED".equals(o.status()))) {
+				continue;
+			}
 			items.add(new MyJoinedItem(o.partyId(), o.title(), o.status(), o.mealTime(), o.canteenId(), o.canteenName(),
 					o.locationLabel(), o.memberCount(), o.capacity(), o.owner(), Dates.format(record.getLeftAt())));
 		}
@@ -286,7 +314,8 @@ public class PartyService {
 	 */
 	@Transactional(rollbackFor = Exception.class)
 	public JoinResult join(Long userId, Long partyId, JoinRequest request) {
-		User user = permissionService.requireEligible(userId);
+		userMapper.selectForUpdate(userId);
+        User user = permissionService.requireEligible(userId);
 		LocalDateTime now = Dates.now();
 		Party party = lockParty(partyId);
 		requireBeforeStart(party, now);
@@ -294,7 +323,8 @@ public class PartyService {
 		if (existing != null && existing.getLeftAt() == null) {
 			throw BizException.conflict(ErrorCode.ALREADY_JOINED, "你已经在这个饭局里了");
 		}
-		// 当前读：拿到饭局行锁后，普通 COUNT 在 REPEATABLE-READ 下仍是旧快照，会并发超员
+		checkSchedule(userId, party.getMealTime());
+        // 当前读：拿到饭局行锁后，普通 COUNT 在 REPEATABLE-READ 下仍是旧快照，会并发超员
 		int count = recordMapper.listActiveForUpdate(partyId).size();
 		if (count >= party.getMaxCount()) {
 			throw BizException.conflict(ErrorCode.PARTY_FULL, "报名人数已满");
@@ -344,7 +374,7 @@ public class PartyService {
 	 */
 	@Transactional(rollbackFor = Exception.class)
 	public ExitResult exit(Long userId, Long partyId) {
-		permissionService.requireEligible(userId);
+		permissionService.requireActiveAccount(userId);
 		LocalDateTime now = Dates.now();
 		Party party = lockParty(partyId);
 		requireBeforeStart(party, now);
@@ -378,7 +408,7 @@ public class PartyService {
 	/** 取消饭局：只有发起人可操作；立即释放集合牌编号，保留成员与历史。 */
 	@Transactional(rollbackFor = Exception.class)
 	public CancelResult cancel(Long userId, Long partyId) {
-		permissionService.requireEligible(userId);
+		permissionService.requireActiveAccount(userId);
 		LocalDateTime now = Dates.now();
 		Party party = lockParty(partyId);
 		if (party.getOwnerId() == null || !party.getOwnerId().equals(userId)) {
@@ -675,7 +705,7 @@ public class PartyService {
 			case "TODAY_LUNCH" -> new LocalDateTime[] { today.plusHours(11), today.plusHours(14) };
 			case "TODAY_DINNER" -> new LocalDateTime[] { today.plusHours(17), today.plusHours(20) };
 			case "TOMORROW" -> new LocalDateTime[] { today.plusDays(1), today.plusDays(2) };
-			default -> throw BizException.fieldError("timeFilter", "INVALID_ENUM", "timeFilter 只能是 TODAY_LUNCH / TODAY_DINNER / TOMORROW");
+			default -> throw BizException.fieldError("timeFilter", "INVALID_ENUM", "timeFilter 只能是 lunch / dinner / TODAY_LUNCH / TODAY_DINNER / TOMORROW");
 		};
 	}
 

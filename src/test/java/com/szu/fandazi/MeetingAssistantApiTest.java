@@ -42,7 +42,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 覆盖：手机号登录、校园认证审核、食堂字典、饭局创建/集合牌/位置、参与与退出、
  * 快捷群聊去重/游标/未读、出发到达、座位置顶、站内提醒、会话列表。
  */
-@SpringBootTest
+@SpringBootTest(properties = "food.admin.password=mock-login-for-test")
 @AutoConfigureMockMvc
 @ActiveProfiles(resolver = MeetingTestProfiles.class)
 @Transactional
@@ -68,6 +68,17 @@ class MeetingAssistantApiTest {
 
 	@Autowired
 	private NotificationService notificationService;
+
+	@Test
+	void adminWebLoginAndDashboard() throws Exception {
+		String login = "/api/food/admin/login";
+		assertEquals(401, call(post(login), 0, Map.of("username","admin","password","wrong")).status());
+		Resp result = call(post(login), 0, Map.of("username","admin","password","mock-login-for-test"));
+		assertEquals(200, result.status());
+		String token = result.json().path("data").path("token").asText();
+		assertEquals(200, call(get("/api/food/admin").header("Authorization","Bearer "+token),0,null).status());
+		assertEquals(403, call(get("/api/food/admin"),1,null).status());
+	}
 
 	private record Resp(int status, JsonNode json) {
 	}
@@ -182,7 +193,8 @@ class MeetingAssistantApiTest {
 
 	@Test
 	void campusVerificationSubmitAndAdminReview() throws Exception {
-		Map<String, Object> submit = Map.of(
+		jdbc.update("INSERT INTO food_image(object_key,owner_id,purpose,mime,content) VALUES(?,4,'CARD','image/png',?)","certs/4.jpg",new byte[]{1});
+        Map<String, Object> submit = Map.of(
 				"documentType", "STUDENT_ID",
 				"schoolName", "深圳大学",
 				"documentObjectKey", "certs/4.jpg");
@@ -371,6 +383,8 @@ class MeetingAssistantApiTest {
 	@Test
 	void cancelReleasesSignAndNotifiesMembers() throws Exception {
 		String partyId = createParty(1, "取消测试", 4);
+		String current = "/api/me/parties/joined?includeHistory=false";
+		assertEquals(partyId, call(get(current), 1, null).json().at("/data/list/0/partyId").asText());
 		assertEquals(201, join(2, partyId, "201").status());
 
 		Resp notOwner = call(post("/api/parties/" + partyId + "/cancel"), 2, null);
@@ -379,6 +393,8 @@ class MeetingAssistantApiTest {
 		Resp cancel = call(post("/api/parties/" + partyId + "/cancel"), 1, null);
 		assertEquals(200, cancel.status());
 		assertEquals("CANCELLED", cancel.json().path("data").path("status").asText());
+		assertEquals(0, call(get(current), 1, null).json().at("/data/list").size());
+		assertEquals(0, call(get(current), 2, null).json().at("/data/list").size());
 		assertEquals(2, cancel.json().path("data").path("memberCount").asInt());
 
 		Resp detail = call(get("/api/parties/" + partyId), 1, null);
@@ -695,6 +711,12 @@ class MeetingAssistantApiTest {
 			}
 		}
 		assertTrue(reminderFound);
+		String popup = "/api/me/notifications/" + reminderId + "/popup-handled";
+		assertEquals(404, call(put(popup), 1, null).status());
+		JsonNode handled = call(put(popup), 2, null).json().path("data");
+		assertTrue(handled.path("readAt").isNull());
+		assertTrue(handled.path("popupHandledAt").isTextual());
+		assertEquals(handled, call(put(popup), 2, null).json().path("data"));
 		Resp read = call(put("/api/me/notifications/" + reminderId + "/read"), 2, null);
 		assertEquals(200, read.status());
 		assertFalse(read.json().path("data").path("readAt").isNull());
@@ -811,4 +833,82 @@ class MeetingAssistantApiTest {
 		Resp memberAdd = call(post("/api/parties/" + partyId + "/windows"), 2, Map.of("stallId", "203"));
 		assertEquals(201, memberAdd.status(), String.valueOf(memberAdd.json()));
 	}
+
+    @Test
+    void scheduleBoundaryAndRelease() throws Exception {
+        LocalDateTime at=Dates.now().plusDays(2).withHour(23).withMinute(55).withSecond(0).withNano(0);
+        Resp first=call(post("/api/parties"),1,partyBody("首场",Dates.format(at),2));
+        String id=first.json().at("/data/partyId").asText();
+        assertEquals(201,first.status());
+        assertEquals(201,call(post("/api/parties/"+id+"/members"),2,Map.of("stallId","201")).status());
+        for(long uid:List.of(1L,2L)) {
+            for(int mins:List.of(-74,0,74)) {
+                Resp conflict=call(post("/api/parties"),uid,partyBody("冲突",Dates.format(at.plusMinutes(mins)),2));
+                assertEquals("PARTY_TIME_CONFLICT",conflict.json().path("code").asText());
+            }
+        }
+        assertFalse(call(get("/api/parties?onlyRecruiting=true"),3,null).json().toString().contains("首场"));
+        Resp other=call(post("/api/parties"),3,partyBody("第二场",Dates.format(at.plusMinutes(1)),4));
+        String url="/api/parties/"+other.json().at("/data/partyId").asText()+"/members";
+        assertEquals(409,call(post(url),2,Map.of("stallId","201")).status());
+        assertEquals(200,call(delete("/api/parties/"+id+"/members/me"),2,null).status());
+        assertEquals(201,call(post(url),2,Map.of("stallId","201")).status());
+        for(int mins:List.of(-75,75))
+            assertEquals(201,call(post("/api/parties"),1,partyBody("边界",Dates.format(at.plusMinutes(mins)),2)).status());
+        assertEquals(200,call(post("/api/parties/"+id+"/cancel"),1,null).status());
+        assertEquals(201,call(post("/api/parties"),1,partyBody("重新发布",Dates.format(at),2)).status());
+        for(String sort:List.of("soon","newest","seats"))
+            assertEquals(200,call(get("/api/parties?sort="+sort+"&timeFilter=dinner"),1,null).status());
+    }
+
+    @Test
+    void reviewIdempotencyAndVisibility() throws Exception {
+        String url="/api/food/review";
+        var form=new LinkedHashMap<String,Object>(Map.of("dishId",401,"stars",4,"text","  ","requestId","a"));
+        assertEquals(400,call(post(url),1,form).status());
+        form.put("text","很好吃");
+        Resp first=call(post(url),1,form);
+        assertEquals(200,first.status(),first.json().toString());
+        String id=first.json().at("/data/reviewId").asText();
+        assertEquals(id,call(post(url),1,form).json().at("/data/reviewId").asText());
+        form.put("stars",5);
+        assertEquals(409,call(post(url),1,form).status());
+        form.put("requestId","b");
+        assertEquals(200,call(post(url),1,form).status());
+        assertEquals(2,call(get("/api/food/reviews/mine"),1,null).json().path("data").size());
+        String dish="/api/food/dishes/401";
+        assertEquals(0,call(get(dish),2,null).json().at("/data/reviews").size());
+        String audit="/api/food/admin/review/"+id;
+        var pass=Map.of("state","approved");
+        assertEquals(403,call(post(audit),1,pass).status());
+        assertEquals(200,call(post(audit),5,pass).status());
+        assertEquals(409,call(post(audit),5,pass).status());
+        assertEquals(1,call(get(dish),2,null).json().at("/data/reviews").size());
+        assertEquals(200,call(post(audit),5,Map.of("state","hidden")).status());
+        assertEquals(0,call(get(dish),2,null).json().at("/data/reviews").size());
+    }
+
+    @Test
+    void photoAndCampusResubmission() throws Exception {
+        var buffer=new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(4,4,1),"png",buffer);
+        var file=new org.springframework.mock.web.MockMultipartFile("file","test.png","image/png",buffer.toByteArray());
+        var cover=org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/food/images");
+        String coverKey=call(cover.file(file).param("purpose","COVER"),5,null).json().at("/data/objectKey").asText();
+        assertFalse(coverKey.isBlank());
+        assertEquals(200,call(post("/api/food/edit/hall/101"),5,Map.of("photo",coverKey)).status());
+        assertEquals(coverKey,call(get("/api/food/menu"),2,null).json().at("/data/halls/0/cover").asText());
+        var upload=org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/food/images");
+        var result=call(upload.file(file).param("purpose","CARD"),1,null);
+        assertEquals(200,result.status(),result.json().toString());
+        String key=result.json().at("/data/objectKey").asText();
+        assertEquals(404,call(get("/api/food/images/"+key),2,null).status());
+        var submit=Map.of("documentType","CAMPUS_CARD","schoolName","深圳大学","documentObjectKey",key);
+        assertEquals(400,call(post("/api/me/campus-verification"),2,submit).status());
+        assertEquals(200,call(post("/api/me/campus-verification"),1,submit).status());
+        assertEquals(403,call(get("/api/food/admin"),2,null).status());
+        assertTrue(call(get("/api/food/admin"),5,null).json().toString().contains(key));
+        assertEquals(200,call(post("/api/food/edit/dish/401"),5,Map.of("name","鸡腿饭","stall",201,"enabled",false)).status());
+        assertEquals(404,call(get("/api/food/dishes/401"),2,null).status());
+    }
 }

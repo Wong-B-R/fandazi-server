@@ -130,7 +130,10 @@ class MeetingConcurrencyMysqlTest {
 	@Test
 	void concurrentJoinLastSeatNeverOversells() throws Exception {
 		for (int round = 1; round <= 3; round++) {
-			String partyId = createParty(1, "并发最后一席" + round, 2);
+			// 每轮使用独立时段，保留原有最后一席竞争断言。
+            Resp setup = call(post("/api/parties"), 1, partyBody("并发最后一席" + round, Dates.format(Dates.now().plusHours(round * 2L)), 2));
+            assertEquals(201, setup.status());
+            String partyId = setup.json().path("data").path("partyId").asText();
 			long pid = Long.parseLong(partyId);
 			ExecutorService pool = Executors.newFixedThreadPool(2);
 			CountDownLatch ready = new CountDownLatch(2);
@@ -312,4 +315,26 @@ class MeetingConcurrencyMysqlTest {
 			pool.shutdownNow();
 		}
 	}
+
+    @Test
+    void concurrentJoinDifferentPartiesSamePerson() throws Exception {
+        String a=createParty(1,"并发甲",4), b=createParty(2,"并发乙",4);
+        ExecutorService pool=Executors.newFixedThreadPool(2);
+        CountDownLatch start=new CountDownLatch(1);
+        try {
+            List<Future<Resp>> requests=new ArrayList<>();
+            for (String id:List.of(a,b)) requests.add(pool.submit(()->{
+                start.await();
+                return call(post("/api/parties/"+id+"/members"),3,Map.of("stallId","201"));
+            }));
+            start.countDown();
+            Set<Integer> codes=new HashSet<>();
+            for(var request:requests) {
+                Resp response=request.get(15,TimeUnit.SECONDS);
+                codes.add(response.status());
+                if(response.status()==409) assertEquals("PARTY_TIME_CONFLICT",response.json().path("code").asText());
+            }
+            assertEquals(Set.of(201,409),codes);
+        } finally {pool.shutdownNow();}
+    }
 }

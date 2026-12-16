@@ -1,3 +1,8 @@
+DROP TABLE IF EXISTS food_image;
+DROP TABLE IF EXISTS dish_review_request;
+DROP TABLE IF EXISTS dish_review_image;
+DROP TABLE IF EXISTS dish_review;
+DROP TABLE IF EXISTS dish;
 -- 集合助手版 H2 内存测试库结构（只用于测试，不触碰团队数据库）
 -- 与 sql/collection-assistant.sql 字段、唯一键、外键对齐（H2 MySQL 模式；注释省略）。
 DROP TABLE IF EXISTS party_seat_pin;
@@ -216,4 +221,72 @@ CREATE TABLE party_seat_pin (
   pinned_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_pin_host FOREIGN KEY (party_id, pinned_by) REFERENCES party (id, owner_id),
   CONSTRAINT fk_pin_message FOREIGN KEY (party_id, location_id) REFERENCES party_message (party_id, location_id)
+);
+
+CREATE TABLE dish (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  stall_id BIGINT NOT NULL,
+  name VARCHAR(32) NOT NULL,
+  is_signature TINYINT NOT NULL DEFAULT 0,
+  enabled TINYINT NOT NULL DEFAULT 1,
+  cover_image_key VARCHAR(512) NULL,
+  PRIMARY KEY (id),
+  CONSTRAINT fk_dish_stall FOREIGN KEY (stall_id) REFERENCES stall (id)
+);
+
+CREATE TABLE dish_review (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  dish_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  party_id BIGINT NULL,
+  origin VARCHAR(16) NOT NULL,
+  context_key BIGINT NULL,
+  live_marker TINYINT NULL DEFAULT 1,
+  rating TINYINT NOT NULL,
+  comment VARCHAR(200) NULL,
+  revision BIGINT NOT NULL DEFAULT 1,
+  audit_status VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+  audit_trace_id VARBINARY(128) NULL,
+  reviewed_by BIGINT NULL,
+  reviewed_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  deleted_at DATETIME NULL,
+  PRIMARY KEY (id),
+  CONSTRAINT fk_review_dish FOREIGN KEY (dish_id) REFERENCES dish (id),
+  CONSTRAINT fk_review_author FOREIGN KEY (user_id) REFERENCES user (id),
+  CONSTRAINT fk_review_party FOREIGN KEY (party_id) REFERENCES party (id),
+  CONSTRAINT fk_review_admin FOREIGN KEY (reviewed_by) REFERENCES user (id)
+);
+
+CREATE TABLE dish_review_image (
+  review_id BIGINT NOT NULL,
+  review_revision BIGINT NOT NULL,
+  position TINYINT NOT NULL,
+  object_key VARCHAR(512) NOT NULL,
+  media_audit_status VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+  audit_trace_id VARBINARY(128) NULL,
+  PRIMARY KEY (review_id, review_revision, position),
+  CONSTRAINT fk_review_image_review FOREIGN KEY (review_id) REFERENCES dish_review (id)
+);
+
+CREATE TABLE dish_review_request (
+  user_id BIGINT NOT NULL,
+  request_id VARBINARY(64) NOT NULL,
+  review_id BIGINT NOT NULL,
+  review_revision BIGINT NOT NULL,
+  payload_hash BINARY(32) NOT NULL,
+  accepted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, request_id),
+  CONSTRAINT fk_review_request_user FOREIGN KEY (user_id) REFERENCES user (id),
+  CONSTRAINT fk_review_request_review FOREIGN KEY (review_id) REFERENCES dish_review (id)
+);
+CREATE TABLE food_image (
+  object_key VARCHAR(64) PRIMARY KEY,
+  owner_id BIGINT NOT NULL,
+  purpose VARCHAR(12) NOT NULL,
+  mime VARCHAR(16) NOT NULL,
+  content BLOB NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_food_image_owner FOREIGN KEY(owner_id) REFERENCES user(id)
 );

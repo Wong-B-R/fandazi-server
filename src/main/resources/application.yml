@@ -1,4 +1,5 @@
 server:
+  address: 127.0.0.1
   port: 8080
 
 spring:
@@ -9,6 +10,10 @@ spring:
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
     url: jdbc:mysql://localhost:3306/fandazi_v211?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+  servlet:
+    multipart:
+      max-file-size: 2MB
+      max-request-size: 3MB
   mail:
     host: ${MAIL_HOST:}
     port: ${MAIL_PORT:587}
@@ -31,7 +36,7 @@ app:
 mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true      # max_count 自动对应 maxCount
-    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl   # 控制台打印 SQL，方便调试
+    log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
   global-config:
     db-config:
       id-type: auto

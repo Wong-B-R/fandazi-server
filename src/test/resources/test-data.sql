@@ -36,3 +36,5 @@ ALTER TABLE party ALTER COLUMN id RESTART WITH 1000;
 ALTER TABLE user_party_record ALTER COLUMN id RESTART WITH 1000;
 ALTER TABLE party_location ALTER COLUMN id RESTART WITH 1000;
 ALTER TABLE system_notification ALTER COLUMN id RESTART WITH 1000;
+
+INSERT INTO dish (id,stall_id,name) VALUES (401,201,'香酥鸡腿饭'),(402,202,'蜜汁鸡翅'),(403,204,'番茄鸡蛋饭');

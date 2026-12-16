@@ -32,6 +32,12 @@ public class NotificationController {
 		return Result.ok(notificationService.list(UserContext.require(), page, pageSize));
 	}
 
+	@PutMapping("/{notificationId}/popup-handled")
+	public Result<NotificationView> popup(@PathVariable("notificationId") String notificationId) {
+		Long id = Ids.parsePath(notificationId, com.szu.fandazi.common.ErrorCode.NOT_FOUND, "通知不存在");
+		return Result.ok(notificationService.handlePopup(UserContext.require(), id));
+	}
+
 	/** 标记本人通知已读。 */
 	@PutMapping("/{notificationId}/read")
 	public Result<NotificationView> read(@PathVariable("notificationId") String notificationId) {

@@ -1,3 +1,4 @@
+DROP TABLE IF EXISTS food_image;
 -- 真实 MySQL 8 测试前清空旧表（避免重复跑测试时建表冲突）
 SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS party_seat_pin;

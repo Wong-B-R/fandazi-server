@@ -97,6 +97,20 @@ public class NotificationService {
 		return toView(n);
 	}
 
+	public NotificationView handlePopup(Long userId, Long id) {
+		notificationMapper.update(null, new LambdaUpdateWrapper<SystemNotification>()
+				.eq(SystemNotification::getId, id)
+				.eq(SystemNotification::getRecipientId, userId)
+				.eq(SystemNotification::getType, "MEAL_REMINDER")
+				.isNull(SystemNotification::getPopupHandledAt)
+				.set(SystemNotification::getPopupHandledAt, Dates.now()));
+		SystemNotification n = notificationMapper.selectById(id);
+		if (n == null || !userId.equals(n.getRecipientId()) || !"MEAL_REMINDER".equals(n.getType())) {
+			throw BizException.notFound("开饭提醒不存在");
+		}
+		return toView(n);
+	}
+
 	private NotificationView toView(SystemNotification n) {
 		return new NotificationView(
 				String.valueOf(n.getId()),
@@ -107,6 +121,6 @@ public class NotificationService {
 				n.getActorId() == null ? null : String.valueOf(n.getActorId()),
 				n.getVerificationRequestId() == null ? null : String.valueOf(n.getVerificationRequestId()),
 				Dates.format(n.getCreatedAt()),
-				Dates.format(n.getReadAt()));
+				Dates.format(n.getReadAt()), Dates.format(n.getPopupHandledAt()));
 	}
 }
