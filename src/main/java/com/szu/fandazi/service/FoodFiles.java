@@ -13,12 +13,13 @@ import java.util.function.Consumer;
 public class FoodFiles {
     public record Card(String kind, String photo) {}
     public record Review(long id, long userId, long dishId, int stars, String content,
-                         String photos, long created, String state) {
-        public Review withState(String next) {
-            return new Review(id,userId,dishId,stars,content,photos,created,next);
+                         String photos, long created, String state, String reason) {
+        public Review withState(String next,String reason) {
+            return new Review(id,userId,dishId,stars,content,photos,created,next,reason);
         }
     }
     public static class Data {
+        public Map<Long,String> campusReasons = new HashMap<>();
         public Map<Long,Card> cards = new HashMap<>();
         public Map<Long,String> covers = new HashMap<>();
         public Map<Long,String> photos = new HashMap<>();
@@ -41,6 +42,7 @@ public class FoodFiles {
     // 写入成功后才发布新快照，读请求不会看到半写入的数据。
     public synchronized void update(Consumer<Data> change) {
         Data next = new Data();
+        next.campusReasons.putAll(current.campusReasons);
         next.cards.putAll(current.cards);
         next.covers.putAll(current.covers);
         next.photos.putAll(current.photos);

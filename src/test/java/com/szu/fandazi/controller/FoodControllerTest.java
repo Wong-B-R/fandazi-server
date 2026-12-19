@@ -17,7 +17,7 @@ class FoodControllerTest {
     private final JdbcTemplate db = new JdbcTemplate(new DriverManagerDataSource(
             "jdbc:h2:mem:food;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;NON_KEYWORDS=USER"));
     @org.junit.jupiter.api.io.TempDir java.nio.file.Path temp;
-    private final String photo = "data:image/jpeg;base64,YQ==";
+    private final String photo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 
     @AfterEach void cleanup() { UserContext.clear(); }
 
@@ -38,14 +38,14 @@ class FoodControllerTest {
         db.execute("CREATE TABLE spin_log(user_id bigint,created_at datetime)");
         UserContext.set(2L);
         assertThrows(BizException.class,api::dashboard);
-        assertThrows(BizException.class,()->api.decide("campus",2,new FoodController.Decision("approved")));
+        assertThrows(BizException.class,()->api.decide("campus",2,new FoodController.Decision("approved",null)));
         assertThrows(BizException.class,()->api.login(new FoodController.Login("admin","wrong")));
         api.submit(new FoodFiles.Card("校园卡",photo));
         assertEquals(1,api.campus().getData());
         UserContext.clear();
         api.login(new FoodController.Login("admin","test-pass"));
         assertTrue(api.dashboard().getData().toString().contains(photo));
-        api.decide("campus",2,new FoodController.Decision("approved"));
+        api.decide("campus",2,new FoodController.Decision("approved",null));
         UserContext.set(2L);
         api.logout();
         assertThrows(BizException.class,api::dashboard);
@@ -54,9 +54,9 @@ class FoodControllerTest {
         assertFalse(api.menu().getData().toString().contains("好吃"));
         UserContext.clear();
         api.login(new FoodController.Login("admin","test-pass"));
-        api.decide("review",1,new FoodController.Decision("approved"));
+        api.decide("review",1,new FoodController.Decision("approved",null));
         assertTrue(api.menu().getData().toString().contains("好吃"));
-        api.decide("review",1,new FoodController.Decision("hidden"));
+        api.decide("review",1,new FoodController.Decision("hidden",null));
         assertFalse(api.menu().getData().toString().contains("好吃"));
         api.edit("hall",1,new FoodController.Edit(null,0,false,photo));
         assertTrue(api.menu().getData().toString().contains(photo));

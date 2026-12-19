@@ -12,6 +12,20 @@ article,form{background:white;border-radius:16px;padding:20px;margin-bottom:12px
 .blank{display:grid;place-items:center;color:#938979;cursor:default}input{width:155px}input[type=password]{flex:1}
 p{white-space:pre-wrap;margin:5px 0}dialog{padding:0;border:0;border-radius:14px}dialog img{display:block;width:auto;height:auto;max-width:88vw;max-height:85vh;cursor:zoom-out}dialog::backdrop{background:#17130fbb}
 #note{color:#ac4419}b{font-size:17px}a{color:inherit}
+article{flex-wrap:wrap}article .grow{min-width:180px}select{max-width:100%}
+#note:not(:empty){position:sticky;top:8px;background:#fff5dd;border:1px solid #ecd1aa;border-radius:10px;padding:10px 16px;z-index:2}
+#summary{color:#70614e;margin:0 0 12px}
+.badge{display:inline-block;font-size:13px;border-radius:6px;padding:2px 9px;background:#eeeae3;color:#605b52}
+.pending{background:#fff0d4;color:#905611}.approved{background:#e4f3ea;color:#246443}.rejected,.reason{color:#a53c21;background:#fff0ea}
+.reason{padding:8px 12px;border-radius:8px}#confirmBox{padding:24px;width:min(430px,95vw);color:inherit}
+#confirmBox h2{margin:0 0 12px;font-size:20px}#confirmBox footer{display:flex;justify-content:flex-end;gap:12px;margin-top:18px}
+#subject{color:#756758;overflow-wrap:anywhere}
+#reasonField{margin-top:18px}
+#reasonField label{display:block;border:0;padding:0;white-space:normal;font-weight:600;cursor:text}
+#reasonField small{font-weight:400;font-size:13px}
+#reason:focus{outline:2px solid #b84819;outline-offset:1px}
+textarea{display:block;margin-top:8px;font:inherit;width:100%;padding:10px;border:1px solid #c9bbaa;border-radius:8px;resize:vertical}
+#warning{color:#ad341e}button:disabled{opacity:.55;cursor:wait}nav{flex-wrap:wrap}
 </style>
 <main>
 <header><h1>饭搭子　<small>管理端</small></h1><div id="actions" hidden><button onclick="load()">刷新</button> <button onclick="logout()">退出</button></div></header>
@@ -20,6 +34,15 @@ p{white-space:pre-wrap;margin:5px 0}dialog{padding:0;border:0;border-radius:14px
   <input type="password" id="password" autocomplete="current-password" placeholder="密码" required>
   <button type="submit" class="primary">登录</button>
 </form>
-<div id="note" role="status"></div><nav id="tabs"></nav><div id="rows"></div>
+<div id="note" role="status"></div><nav id="tabs"></nav><p id="summary"></p><div id="rows"></div>
 </main><dialog id="zoom" onclick="this.close()"><img alt="图片预览"></dialog>
+<dialog id="confirmBox" aria-labelledby="question">
+<h2 id="question"></h2><p id="subject"></p>
+<div id="reasonField" hidden>
+<label for="reason">驳回理由 <small>（用户可见，最多 200 字）</small></label>
+<textarea id="reason" rows="4" maxlength="200" aria-describedby="warning" placeholder="请说明具体问题，方便对方修改"></textarea>
+</div>
+<p id="warning" role="alert"></p>
+<footer><button onclick="document.getElementById('confirmBox').close()">取消</button><button id="accept" class="primary">确认</button></footer>
+</dialog>
 <script src="admin.js"></script></html>
