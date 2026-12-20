@@ -99,13 +99,13 @@ public final class AuthDtos {
 			String schoolName,
 			String documentObjectKey,
 			String submittedAt,
-			String reviewedAt) {
+			String reviewedAt, String reason) {
 	}
 
 	/** 管理员审核校园认证请求体。 */
 	public record VerificationReviewRequest(
 			@NotBlank(message = "decision 不能为空")
 			@Pattern(regexp = "APPROVED|REJECTED", message = "decision 只能是 APPROVED 或 REJECTED")
-			String decision) {
+			String decision, String reason) {
 	}
 }

@@ -27,6 +27,8 @@ public class FoodController {
     private final UserPartyRecordMapper members;
     private final PermissionService permissions;
     private final JwtUtil jwt;
+    private final AuditLog audit;
+    private final NotificationService notices;
     @Value("${food.admin.password:}") private String password;
     @Value("${food.admin.username:admin}") private String username;
     @Value("${food.admin.id:5}") private long adminId;
@@ -111,15 +113,25 @@ public class FoodController {
         return Result.ok(Map.of("reviewId",Long.toString(id)));
     }
 
-    private List<Map<String,Object>> reviews(String condition,String order,Object... args) {
+    private List<Map<String,Object>> reviews(boolean admin, boolean personal, String condition,String order,Object... args) {
         var rows=db.queryForList("""
             SELECT r.id,r.dish_id,r.user_id,r.rating AS stars,r.comment AS content,lower(r.audit_status) AS state,
-                   u.nickname,d.name,r.created_at,r.party_id,r.revision
+                   u.nickname,d.name,r.created_at,r.party_id,r.revision,r.reviewed_at,r.reviewed_by,r.audit_trace_id
             FROM dish_review r JOIN user u ON u.id=r.user_id JOIN dish d ON d.id=r.dish_id
             JOIN stall s ON s.id=d.stall_id JOIN canteen c ON c.id=s.canteen_id
             WHERE r.deleted_at IS NULL AND
             """ + condition+" ORDER BY "+order+" r.created_at DESC,r.id DESC",args);
         for(var row:rows) {
+            byte[] trace=(byte[])row.remove("audit_trace_id");
+            if (admin) {
+                row.put("version",trace==null?"":Base64.getEncoder().encodeToString(trace));
+                row.put("history",audit.history("review",row.get("id")));
+            } else {
+                row.remove("reviewed_at");
+                row.remove("reviewed_by");
+            }
+            if ((personal||admin) && "rejected".equals(row.get("state")))
+                row.put("reason",audit.rejection("review",row.get("id")));
             row.put("mine",String.valueOf(UserContext.require()).equals(String.valueOf(row.remove("user_id"))));
             row.put("photos",db.queryForList("SELECT object_key FROM dish_review_image WHERE review_id=? AND review_revision=? ORDER BY position",
                     String.class,row.get("id"),row.get("revision")));
@@ -133,14 +145,14 @@ public class FoodController {
     }
 
     @GetMapping("/reviews/mine")
-    public Result<?> mine() { return Result.ok(reviews("r.user_id=?","",UserContext.require())); }
+    public Result<?> mine() { return Result.ok(reviews(false,true,"r.user_id=?","",UserContext.require())); }
 
     @GetMapping("/dishes/{id}")
     public Result<?> dish(@PathVariable long id,@RequestParam(defaultValue="newest") String sort) {
         if(!Set.of("newest","rating").contains(sort)) throw new BizException("无效排序");
         var dish=dishes(false).stream().filter(d->Long.toString(id).equals(d.get("id"))).findFirst()
             .orElseThrow(()->BizException.notFound("菜品不可用"));
-        dish.put("reviews", reviews("r.dish_id=? AND r.audit_status='APPROVED' AND d.enabled=1 AND s.enabled=1 AND c.enabled=1",
+        dish.put("reviews", reviews(false,false,"r.dish_id=? AND r.audit_status='APPROVED' AND d.enabled=1 AND s.enabled=1 AND c.enabled=1",
             "rating".equals(sort)?"r.rating DESC,":"",id));
         return Result.ok(dish);
     }
@@ -151,8 +163,8 @@ public class FoodController {
               (SELECT COUNT(*) FROM dish_review WHERE dish_id=d.id AND deleted_at IS NULL AND audit_status='APPROVED') AS review_count,
               (SELECT ROUND(AVG(rating),1) FROM dish_review WHERE dish_id=d.id AND deleted_at IS NULL AND audit_status='APPROVED') AS rating
             FROM dish d JOIN stall s ON s.id=d.stall_id JOIN canteen c ON c.id=s.canteen_id
-            WHERE s.enabled=1 AND c.enabled=1
-            """ + (manage?"":" AND d.enabled=1")+" ORDER BY d.id");
+            WHERE 1=1
+            """ + (manage?"":" AND s.enabled=1 AND c.enabled=1 AND d.enabled=1")+" ORDER BY d.id");
         rows.forEach(r->asStrings(r,"id","stall_id","canteen_id"));
         return rows;
     }
@@ -170,19 +182,30 @@ public class FoodController {
         var data=new HashMap<String,Object>();
         if(admin){
             var cards=db.queryForList("""
-                SELECT v.id,u.nickname,v.school_name,v.document_type AS card_kind,v.document_object_key AS card_photo
+                SELECT v.id,u.nickname,v.school_name,v.document_type AS card_kind,v.document_object_key AS card_photo,
+                       lower(v.status) AS state,v.submitted_at AS created_at,v.reviewed_at,v.reviewed_by
                 FROM campus_verification_request v JOIN user u ON v.user_id=u.id
-                WHERE v.status='PENDING' ORDER BY v.submitted_at,v.id
+                ORDER BY v.submitted_at DESC,v.id DESC
                 """);
-            cards.forEach(r->asStrings(r,"id"));
+            cards.forEach(r->{
+                asStrings(r,"id");
+                r.put("history",audit.history("cert",r.get("id")));
+            });
+            data.put("operator",permissions.requireAdmin(UserContext.require()).getNickname());
             data.put("cards",cards);
-            data.put("reviews",reviews("1=1",""));
+            data.put("reviews",reviews(true,false,"1=1",""));
         }
-        var halls=db.queryForList("SELECT id,name,cover_image_key AS cover FROM canteen WHERE enabled=1 ORDER BY id");
+        var halls=db.queryForList("SELECT id,name,location,enabled,cover_image_key AS cover FROM canteen WHERE "+(admin?"1=1":"enabled=1")+" ORDER BY id");
         var windows=db.queryForList("""
-            SELECT s.id,s.name,s.canteen_id,s.floor_label FROM stall s JOIN canteen c ON c.id=s.canteen_id
-            WHERE s.enabled=1 AND c.enabled=1 ORDER BY s.id
-            """);
+            SELECT s.id,s.name,s.canteen_id,s.floor_label,s.enabled FROM stall s JOIN canteen c ON c.id=s.canteen_id
+            WHERE
+            """+(admin?"1=1":"s.enabled=1 AND c.enabled=1")+" ORDER BY s.id");
+        var facilities=db.queryForList("""
+            SELECT s.id,s.name,s.canteen_id,s.floor_label,s.enabled FROM canteen_facility s JOIN canteen c ON c.id=s.canteen_id
+            WHERE
+            """+(admin?"1=1":"s.enabled=1 AND c.enabled=1")+" ORDER BY s.id");
+        facilities.forEach(r->asStrings(r,"id","canteen_id"));
+        data.put("facilities",facilities);
         halls.forEach(r->asStrings(r,"id"));
         windows.forEach(r->asStrings(r,"id","canteen_id"));
         data.put("halls",halls);
@@ -191,19 +214,40 @@ public class FoodController {
         return Result.ok(data);
     }
 
-    record Decision(String state) {}
+    record Decision(String state,String reason,String version) {}
     @Transactional
     @PostMapping("/admin/review/{id}")
     public Result<Void> decide(@PathVariable long id,@RequestBody Decision decision){
         long uid=UserContext.require();
         permissions.requireAdmin(uid);
         String next=Objects.toString(decision.state(),"").toUpperCase(Locale.ROOT);
-        if(!Set.of("APPROVED","REJECTED","HIDDEN").contains(next)) throw new BizException("无效操作");
-        String from="HIDDEN".equals(next)?"APPROVED":"PENDING";
-        if(db.update("""
-            UPDATE dish_review SET audit_status=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP
+        String from=switch(next) {
+            case "REJECTED","APPROVED" -> "PENDING";
+            case "HIDDEN" -> "APPROVED";
+            case "RESTORED" -> "HIDDEN";
+            default -> throw new BizException("无效操作");
+        };
+        String result=switch(next) {
+            case "REJECTED" -> "已驳回";
+            case "HIDDEN" -> "已隐藏";
+            case "RESTORED" -> "已恢复显示";
+            default -> "已通过";
+        };
+        String trace=UUID.randomUUID().toString();
+        String body=next.equals("REJECTED") ? AuditLog.reason(decision.reason()) : "你的菜品评价"+result;
+        String event="review:"+id+":"+next+":"+trace;
+        if(next.equals("RESTORED")) next="APPROVED";
+        var rows=db.queryForList("SELECT user_id,audit_trace_id FROM dish_review WHERE id=? AND deleted_at IS NULL FOR UPDATE",id);
+        if(rows.isEmpty()) throw BizException.notFound("评价不存在");
+        byte[] last=(byte[])rows.get(0).get("audit_trace_id");
+        String version=last==null?"":Base64.getEncoder().encodeToString(last);
+        if((decision.version()!=null && !version.equals(decision.version())) || db.update("""
+            UPDATE dish_review SET audit_status=?,reviewed_by=?,reviewed_at=?,audit_trace_id=?
             WHERE id=? AND audit_status=? AND deleted_at IS NULL
-            """,next,uid,id,from)!=1) throw BizException.conflict("REVIEW_CHANGED","评价状态已变化，请刷新");
+            """,next,uid,Dates.now(),trace.getBytes(StandardCharsets.UTF_8),id,from)!=1)
+            throw BizException.conflict("REVIEW_CHANGED","评价状态已变化，请刷新");
+        notices.notify(((Number)rows.get(0).get("user_id")).longValue(),uid,null,null,
+                "REVIEW_RESULT",event,"菜品评价"+result,body,Dates.now());
         db.update("""
             UPDATE dish_review_image SET media_audit_status=? WHERE review_id=?
             AND review_revision=(SELECT revision FROM dish_review WHERE id=?)

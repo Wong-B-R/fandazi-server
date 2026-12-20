@@ -53,7 +53,8 @@ public class FoodImages {
             SELECT mime,content FROM food_image i WHERE object_key=? AND
             (owner_id=? OR ?=1 OR purpose='COVER' OR (purpose='REVIEW' AND EXISTS (
               SELECT 1 FROM dish_review_image ri JOIN dish_review r ON r.id=ri.review_id AND ri.review_revision=r.revision
-              JOIN dish d ON d.id=r.dish_id WHERE ri.object_key=i.object_key AND d.enabled=1
+              JOIN dish d ON d.id=r.dish_id JOIN stall s ON s.id=d.stall_id JOIN canteen c ON c.id=s.canteen_id
+              WHERE s.enabled=1 AND c.enabled=1 AND ri.object_key=i.object_key AND d.enabled=1
               AND r.audit_status='APPROVED' AND ri.media_audit_status='APPROVED' AND r.deleted_at IS NULL)))
             """,(rs,n)->new Image(rs.getString(1),rs.getBytes(2)),key,uid,"ADMIN".equals(user.getRole())?1:0);
         if (found.isEmpty()) throw BizException.notFound("图片不存在或不可见");

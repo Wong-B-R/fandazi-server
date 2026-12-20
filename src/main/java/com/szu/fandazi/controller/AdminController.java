@@ -30,6 +30,6 @@ public class AdminController {
 	public Result<VerificationView> review(@PathVariable("requestId") String requestId,
 			@Valid @RequestBody VerificationReviewRequest request) {
 		Long id = Ids.parsePath(requestId, MeetingCodes.VERIFICATION_NOT_FOUND, "认证申请不存在");
-		return Result.ok(userService.reviewVerification(UserContext.require(), id, request.decision()));
+		return Result.ok(userService.reviewVerification(UserContext.require(), id, request.decision(),request.reason()));
 	}
 }
