@@ -31,6 +31,7 @@ public class UserService {
 
 	private final UserMapper userMapper;
     private final FoodImages images;
+    private final AuditLog audit;
 	private final UserProfileMapper userProfileMapper;
 	private final CampusVerificationMapper campusVerificationMapper;
 	private final PermissionService permissionService;
@@ -155,7 +156,7 @@ public class UserService {
 
 	/** 管理员审核校园认证：APPROVED 通过 / REJECTED 驳回，并给申请人写站内通知。 */
 	@Transactional
-	public VerificationView reviewVerification(Long adminId, Long requestId, String decision) {
+	public VerificationView reviewVerification(Long adminId, Long requestId, String decision, String reason) {
 		permissionService.requireAdmin(adminId);
 		CampusVerificationRequest request = campusVerificationMapper.selectForUpdate(requestId);
 		if (request == null) {
@@ -186,7 +187,7 @@ public class UserService {
 				"CERT_RESULT",
 				"cert:" + requestId + ":" + status,
 				approved ? "校园认证已通过" : "校园认证未通过",
-				approved ? "你的校园认证已通过，现在可以发起和加入饭局" : "你的校园认证未通过，请重新提交有效的证件照片",
+				approved ? "你的校园认证已通过，现在可以发起和加入饭局" : AuditLog.reason(reason),
 				now);
 		request.setStatus(status);
 		request.setReviewedBy(adminId);
@@ -219,7 +220,8 @@ public class UserService {
 				r.getSchoolName(),
 				r.getDocumentObjectKey(),
 				Dates.format(r.getSubmittedAt()),
-				Dates.format(r.getReviewedAt()));
+				Dates.format(r.getReviewedAt()),
+                "REJECTED".equals(r.getStatus()) ? audit.rejection("cert",r.getId()) : null);
 	}
 
 	private Integer creditScore(UserProfile profile) {
